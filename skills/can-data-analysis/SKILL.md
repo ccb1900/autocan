@@ -2,7 +2,7 @@
 name: can-data-analysis
 metadata:
   author: ccb1900
-  version: "1.3"
+  version: "1.4"
 description: "Automotive CAN bus data analysis. Use this skill any time the input or output involves CAN bus logs or DBC files: read and parse .blf / .asc logs, load and validate .dbc databases, decode CAN signals (Intel/Motorola byte order, signed/unsigned, multiplexed), filter by CAN ID, standard/extended frames, analyze message periods, missing frames and abnormal gaps, detect signal dropouts/stuck values/out-of-range spikes, compare two logs, and check data integrity. Trigger when the user mentions CAN, CAN报文, 报文, DBC, BLF, ASC, 解码, 信号, ECU通信, 周期, 丢帧, 总线日志, 车辆日志分析, or asks to decode/analyze vehicle network recordings."
 license: MIT
 ---
@@ -206,11 +206,13 @@ alerts = [(t_prev, t_curr, gap) for (t_prev, _), (t_curr, _) in zip(pairs, pairs
 
 "报文消失/异常"在报告里要区分到机制级，三种解释有各自的观测判据：
 
-| 现象 | 工程解释 | 日志中的区分判据 |
+| 现象 | 工程解释 | 日志中的区分判据（行为特征，非状态断言） |
 | --- | --- | --- |
-| 有序退网 | 网络管理休眠：节点先发 NM 报文（状态切 sleep），等待总线上其他节点后停发数据报文 | NM 报文（如 `*NM_P`）状态/电源档位先变化，随后该节点各 ID **先后**停发；恢复时 NM 再先出现 |
-| 节点消失（掉电/复位/掉线） | 无 NM 告别动作 | 该节点全部 ID（含 NM 报文）**同时**停发；复位场景恢复时 NM 先出现且常伴随版本/计数字段变化 |
+| 有序退网（休眠流程） | 网络管理协调的休眠：节点先停止 NM 发送、进入 Prepare Bus-Sleep，随后停发业务报文 | NM 报文发送/控制位变化与该节点业务报文停止呈**先后顺序**，随后出现网络静默期；恢复时 NM 报文先于业务报文再现 |
+| 节点消失（掉电/复位/掉线） | 无可观测的退网过程 | 该节点全部 ID（含 NM 报文）**同时**停发；复位场景恢复时 NM 报文先出现且常伴随版本/计数字段变化。此特征是**指向**，不是证明 |
 | 瞬时丢帧 | 总线干扰/缓冲溢出，节点仍在线 | 前后帧周期正常，仅单 ID 缺失；rolling counter（若有）跳变缺号 |
+
+**NM 观测边界**：AUTOSAR CAN NM 的节点内部状态机（Repeat Message / Ready Sleep / Pre-Sleep / Bus-Sleep）**不在 NM PDU 中直接暴露**——NM PDU 可观测的只有发送行为、控制位向量（如 Active Wakeup Bit）与网络信息位。因此：没有 OEM 网络设计资料时，只能判定"日志行为符合某类网络管理流程"，**不能断言节点进入了哪个具体 NM 状态**；反之，未观察到 NM 告别动作也不能唯一证明掉电/复位——报告统一用"特征指向 + 观测边界"表述。
 
 来源与适用范围：退网机制与 NM 报文行为见 AUTOSAR CP SWS CAN Network Management（Bus-Sleep/Prepare Bus-Sleep、`CANNM_WAIT_BUS_SLEEP_TIME`，https://www.autosar.org/fileadmin/standards/R23-11/CP/AUTOSAR_CP_SWS_CANNetworkManagement.pdf）；NM PDU 字段定义见 AUTOSAR PRS Network Management Protocol（https://www.autosar.org/fileadmin/standards/R22-11/FO/AUTOSAR_PRS_NetworkManagementProtocol.pdf）。**规范定义的是机制，具体车型的 NM 报文 ID/信号位以该车型 DBC 与网络设计文档为准。**
 
@@ -218,6 +220,7 @@ alerts = [(t_prev, t_curr, gap) for (t_prev, _), (t_curr, _) in zip(pairs, pairs
 
 - 多数记录仪默认**不记录错误帧**：日志里没有 error frame ≠ 物理层无错误；`msg.is_error_frame` 有值才可用，无值时"总线干扰"类假设要写明不可观测。
 - **E2E 保护是内容层机制，不是丢帧机制**：日志中的 `*Checksum`/`*AliveCounter` 类信号（如 0x83 的 Checksum083/RollingCounter083）是 AUTOSAR E2E 保护的载体——CRC 检测**内容损坏/网关改写/伪装**，counter 检测**丢失/重复/延迟**（AUTOSAR PRS E2E Protocol，https://www.autosar.org/fileadmin/standards/R24-11/FO/AUTOSAR_FO_PRS_E2EProtocol.pdf）。counter 跳变才是丢帧判据；仅验算 CRC 失败指向内容问题。验算需限定单条业务通道的有效序列（多通道重复帧会污染 counter 连续性，见 §3）。
+- **counter 连续的证明边界**：counter 连续仅说明**该记录序列中未检出**缺号/重复——不能单独证明报文内容完整性（内容完整性需 CRC 验算，且前提是已知正确的 E2E 配置），也不能排除记录点之前/之后的丢失。两类结论不可混写。
 - E2E 参数（CRC 算法/Data ID/counter 位宽）是 OEM 配置：验算不通过时，"配置与假设不符"与"通信故障"两种解释并存，不能直接判故障。
 
 ## 7. 信号级异常检测

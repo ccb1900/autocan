@@ -2,7 +2,7 @@
 name: automotive-fault-diagnosis
 metadata:
   author: ccb1900
-  version: "1.3"
+  version: "1.4"
 description: "Automotive fault analysis methodology on CAN logs. Use this skill when the user reports a vehicle fault or abnormal behavior and provides CAN logs (BLF/ASC) plus a DBC: structure the symptom, locate the fault time window, select relevant ECUs/messages/signals, correlate multiple signals in time, compare normal vs abnormal segments, build fault hypotheses with supporting and contradicting evidence, list alternative explanations, and propose verification steps. Trigger on 故障, 无法启动, 异常, 报警, 失效, 掉线, 诊断分析, fault analysis, root cause, DTC correlation, 故障发生时间, or any request to explain why a vehicle behaved abnormally."
 license: MIT
 ---
@@ -65,7 +65,7 @@ license: MIT
 - **指令因果方向确认（实测有效）**：分析"自动停机/自动退出"类现象时，把"上游指令信号"（如 `*StopCmd`、`*StartReq`）与其下游状态机（如 `EngRunningSt`）放在同一条时间线上：指令先变、状态后变（毫秒级延迟）说明状态变化是指令的结果，归因到指令来源；状态先变则优先怀疑节点内部或执行侧问题。注意指令信号可能位于被截断的 CAN FD 报文后半段而在日志中不可读（见 can-data-analysis §5），此时必须声明"指令侧不可观测"，不能臆断。
 - **请求—执行—反馈三段链**（把"起动链断点"从单点定位扩展为逐环核对）：
   1. **请求段**：触发信号（用户请求/策略自触发）是否出现、请求条件是否满足（如 SOC/功率需求）。
-  2. **执行段**：下游是否收到命令并做出可观测的执行动作——动作不一定有专用反馈信号，可用物理侧量替代（拖转电流抬升、高压功率、燃油消耗信号变化）。命令发出而执行量无变化 = 执行未发生（供电/执行器/命令未到达）。
+  2. **执行段**：下游是否收到命令并做出可观测的执行动作——动作不一定有专用反馈信号，可用物理侧量替代（拖转电流抬升、高压功率、燃油消耗信号变化）。**命令发出后未观察到预期执行证据 = 执行环节尚未得到验证**，不等于"执行未发生"：可能原因包括命令未到达执行 ECU、ECU 拒绝该请求、执行机构未动作、观测量选错、采样频率不足或观测量本身有延迟——沿通信、控制逻辑、执行机构、观测链四条线逐项排查后再收敛，不能直接跳到"执行失败"。
   3. **反馈段**：执行结果的状态机/反馈信号是否与执行动作自洽——反馈缺失、反馈与物理量矛盾（如转速已上升而状态机不动）= 反馈链问题，不是执行问题。
   每一段的"有/无"都要落 L1 证据；链上每一环的信号若因截断不可读（如 CAN FD 后半段的实际扭矩反馈），该环判"不可观测"并改用物理侧量，写进数据局限（实测案例：GCU 实际扭矩反馈不可读，用高压电流抬升确认拖转在执行——见 `knowledge/domains/erev-start.md`）。
 - **状态机锚点**：带状态机的报文（`*St_P`/`*Status`）是定位事件窗口的最佳锚点——枚举状态转换次数少、时间精确、含义明确；先扫全程状态变化再缩窗。
