@@ -93,6 +93,7 @@ zcode-python -I tests/fixtures/gen_fixtures.py
 autocan/
 ├── .zcode-plugin/plugin.json   # ZCode 插件 manifest（已通过 `zcode plugins validate`）
 ├── skills/                     # 上述三个 Skills
+├── knowledge/reference/        # 内置开源数据集（OBD-II DTC/PID 码表，CC0）+ 来源说明
 ├── scripts/setup.sh            # 依赖安装（仅使用 zcode-python）
 ├── scripts/env_check.sh        # 只读环境检查
 ├── tests/                      # unittest 测试 + 样本 + 生成脚本
@@ -104,6 +105,24 @@ autocan/
 ## 范围边界
 
 仅面向日志分析。AutoCAN **不会**发送 CAN 报文、控制车辆、刷写/标定 ECU、提供在线诊断，也不内置 MCP Server / 独立界面 / 数据库。完整范围契约与验收标准见 `docs/SPEC.md`。
+
+## 内置知识库
+
+`knowledge/reference/` 内置开源数据集（来源与许可见 `knowledge/reference/SOURCE.md`）：
+
+- **通用 OBD-II DTC 码表** — 9,533 条码及英文标题、常见原因，来自 [OBDex](https://github.com/foerbsnavi/obdex)（CC0-1.0）。U 系列通信类码与 CAN 排障直接对应。
+- **OBD-II PID 参数表** — 132 条 mode-01/09 参数（含单位与换算公式）。
+
+查询工具（亦可作为 Python 模块导入）：
+
+```bash
+zcode-python -I scripts/dtc_lookup.py U0100 P0420     # 精确查询
+zcode-python -I scripts/dtc_lookup.py --search "fuel rail"
+zcode-python -I scripts/dtc_lookup.py --family U0     # 列出某族
+zcode-python -I scripts/dtc_lookup.py --pid 0C        # PID 信息
+```
+
+厂商自定义码（P1/C1/B1/U1 族）不在表中——属预期，需要车型 DTC 文档解读。故障诊断技能已把码表查询接入 DTC 快扫步骤，并用通用码常见原因作候选假设时强制按结论分级约束。
 
 ## 许可证
 

@@ -53,6 +53,9 @@ license: MIT
 2. 用 DBC 反查：某 ECU 发送的报文 `[m for m in db.messages if m.senders and m.senders[0] == "EMS"]`；信号接收方 `s.receivers`。
 3. 窗口内先做"存活检查"：窗口内哪些 ID 还在发、哪些停发。一批 ID 同时停发指向总线级问题而非单 ECU。多通道日志要按 (channel, ID) 分组并限定单条业务通道（见 can-data-analysis §1/§3）。
 4. **全节点 DTC 快扫（低成本，优先做）**：解码所有 `*_CurrentDTC` 类报文（每个 ECU 一条），汇总非零故障号与 TotalFaultNum，再对照车型 DTC 表解读。注意：当前 DTC = 0 不等于无故障——持续时间极短的功能失败可能来不及置码，报告要写明这层局限。
+5. **DTC 编号查义（内置通用码表）**：日志中提取到的 DTC 编号用插件自带码表查含义与常见原因：
+   `zcode-python -I scripts/dtc_lookup.py U0100 P0420`（可多码、`--search "关键词"`、`--family U0`、`--pid 0C`）。
+   码表为通用 OBD-II 码（9,533 条，OBDex/CC0，见 `knowledge/reference/SOURCE.md`）：**U 系列通信类码与 CAN 排障直接相关**（如 U0100=与 ECM 失去通信），P/C/B 系列给出标准语义；**厂商私有码（P1/C1/B1/U1 系列）查不到属预期**——如实说明"该码为厂商自定义，需车型 DTC 文档"，不要用通用码含义硬套。查到的 common_causes 可作为候选假设的输入，但仍是通用经验，落报告时要按 §0 归级（最高到 L3）。
 5. 关联信号不要只看本系统：电源电压（BMS/OBC）、点火状态、休眠唤醒标志都要纳入。NM（网络管理）报文中的 `*NMWakeUpPower` 字段是该节点视角的电源档位（OFF/ACC/ON/START），可当点火状态用；与 BCM/仪表电源档位矛盾时，说明唤醒或档位同步有问题。
 
 ## 4. 窗口内分析要点

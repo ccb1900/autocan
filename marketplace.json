@@ -4,7 +4,7 @@
     {
       "name": "autocan",
       "source": ".",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "description": "Automotive CAN bus data analysis for the ZCode Agent: read ASC/BLF/MF4 logs, decode signals with DBC, detect period/frame anomalies, analyze fault time windows, and produce traceable Excel/Word deliverables.",
       "displayName": "AutoCAN",
       "displayName_i18n": {

@@ -95,6 +95,7 @@ autocan/
 ├── .zcode-plugin/plugin.json   # ZCode plugin manifest (validated by `zcode plugins validate`)
 ├── skills/                     # the four skills above
 ├── knowledge/                  # on-demand domain knowledge & per-vehicle dossiers (INDEX.md)
+├── knowledge/reference/        # bundled open datasets (OBD-II DTC/PID tables, CC0) + provenance
 ├── scripts/setup.sh            # dependency installation (zcode-python only)
 ├── scripts/env_check.sh        # read-only environment check
 ├── scripts/sync_marketplace.sh # sync source → local dev marketplace (self-evolution §0)
@@ -107,6 +108,24 @@ autocan/
 ## Scope
 
 Built for log analysis only. AutoCAN does **not** send CAN frames, control vehicles, flash/calibrate ECUs, provide online diagnostics, or ship its own MCP server / UI / database. See `docs/SPEC.md` for the full scope contract and acceptance criteria.
+
+## Bundled knowledge
+
+`knowledge/reference/` ships open datasets (see `knowledge/reference/SOURCE.md` for provenance and licenses):
+
+- **Generic OBD-II DTC table** — 9,533 codes with English titles and common causes, from [OBDex](https://github.com/foerbsnavi/obdex) (CC0-1.0). Communication-family codes (U-series) map directly to CAN troubleshooting.
+- **OBD-II PID table** — 132 mode-01/09 parameters with units and formulas.
+
+Query tool (also importable as a Python module):
+
+```bash
+zcode-python -I scripts/dtc_lookup.py U0100 P0420     # exact lookups
+zcode-python -I scripts/dtc_lookup.py --search "fuel rail"
+zcode-python -I scripts/dtc_lookup.py --family U0     # list one family
+zcode-python -I scripts/dtc_lookup.py --pid 0C        # PID info
+```
+
+Manufacturer-specific codes (P1/C1/B1/U1 families) are not covered — that is expected; they require vehicle DTC documents. The fault-diagnosis skill wires this lookup into its DTC sweep step and enforces conclusion grading when using generic-code causes as hypotheses.
 
 ## License
 
