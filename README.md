@@ -21,6 +21,7 @@ AutoCAN is a **ZCode plugin**. After installing it, you can ask the ZCode Agent 
 | `can-data-analysis` | Reading ASC/BLF logs, loading/validating DBC, decoding signals (Intel/Motorola, signed/unsigned, multiplexed), period statistics, gap/missing-frame detection, signal spike/out-of-range/stuck analysis, multi-file comparison, data integrity checks |
 | `automotive-fault-diagnosis` | Symptom structuring, fault time-window locating, ECU/message/signal selection, normal-vs-abnormal comparison, multi-signal correlation, hypothesis with evidence/counter-evidence/alternatives, strict conclusion grading (fact / anomaly / hypothesis / confirmed root cause) |
 | `automotive-reporting` | Deliverables: Excel data workbook + Word fault-analysis report via ZCode's built-in spreadsheet/document plugins, with full traceability (file → message → signal → timestamp → value) |
+| `self-evolution` | Self-improvement loop: distills durable pitfalls and domain knowledge discovered in real sessions back into the plugin (skills + `knowledge/` base), with dedup gates, runnable-verification requirements and a marketplace-sync step so improvements actually reach future sessions |
 
 ## Installation
 
@@ -73,16 +74,18 @@ zcode-python -m unittest discover -s tests -p 'test_*.py' -v
 zcode-python -I tests/fixtures/gen_fixtures.py
 ```
 
-26 tests cover: ASC/BLF reading consistency, standard + extended frames, Intel + Motorola byte order, signed signals, multiplexed messages, choices, truncated frames, unknown CAN IDs, period statistics, gap/missing-frame detection, out-of-range spikes, and injected anomalies (0.7 s blackout at t≈15 s; 600 V spike vs DBC max 500 V; 60→180→60 km/h).
+31 tests cover: ASC/BLF reading consistency, standard + extended frames, Intel + Motorola byte order, signed signals, multiplexed messages, choices, truncated frames, unknown CAN IDs, period statistics, gap/missing-frame detection, out-of-range spikes, multi-bus (channel, ID) grouping with gateway replication, CAN-FD truncation detection, and injected anomalies (0.7 s blackout at t≈15 s; 600 V spike vs DBC max 500 V; 60→180→60 km/h).
 
 ## Repository layout
 
 ```text
 autocan/
 ├── .zcode-plugin/plugin.json   # ZCode plugin manifest (validated by `zcode plugins validate`)
-├── skills/                     # the three skills above
+├── skills/                     # the four skills above
+├── knowledge/                  # on-demand domain knowledge & per-vehicle dossiers (INDEX.md)
 ├── scripts/setup.sh            # dependency installation (zcode-python only)
 ├── scripts/env_check.sh        # read-only environment check
+├── scripts/sync_marketplace.sh # sync source → local dev marketplace (self-evolution §0)
 ├── tests/                      # unittest suite + fixtures + generator
 ├── docs/SPEC.md                # project specification & acceptance criteria
 ├── docs/E2E-REPORT.md          # end-to-end acceptance report

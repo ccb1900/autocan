@@ -1,6 +1,6 @@
 {
   "name": "autocan",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Automotive CAN bus data analysis for the ZCode Agent: read ASC/BLF logs, decode signals with DBC, detect period/frame anomalies, analyze fault time windows, and produce traceable analysis results. The agent writes and runs the analysis code; this plugin supplies the domain skills and CAN tooling.",
   "description_i18n": {
     "en": "Automotive CAN bus data analysis for the ZCode Agent: read ASC/BLF logs, decode signals with DBC, detect period/frame anomalies, analyze fault time windows, and produce traceable analysis results. The agent writes and runs the analysis code; this plugin supplies the domain skills and CAN tooling.",

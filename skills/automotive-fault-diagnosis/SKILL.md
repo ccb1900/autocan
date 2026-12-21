@@ -2,7 +2,7 @@
 name: automotive-fault-diagnosis
 metadata:
   author: ccb1900
-  version: "1.1"
+  version: "1.2"
 description: "Automotive fault analysis methodology on CAN logs. Use this skill when the user reports a vehicle fault or abnormal behavior and provides CAN logs (BLF/ASC) plus a DBC: structure the symptom, locate the fault time window, select relevant ECUs/messages/signals, correlate multiple signals in time, compare normal vs abnormal segments, build fault hypotheses with supporting and contradicting evidence, list alternative explanations, and propose verification steps. Trigger on 故障, 无法启动, 异常, 报警, 失效, 掉线, 诊断分析, fault analysis, root cause, DTC correlation, 故障发生时间, or any request to explain why a vehicle behaved abnormally."
 license: MIT
 ---
@@ -10,7 +10,8 @@ license: MIT
 # 汽车故障分析（automotive-fault-diagnosis）
 
 本技能提供基于 CAN 日志的故障分析方法论。配合 `can-data-analysis`（读取/解码/周期分析）与
-`automotive-reporting`（交付物）使用。
+`automotive-reporting`（交付物）使用。开工前先查插件 `knowledge/INDEX.md`：目标车型/架构可能已有
+档案（通道布局、截断清单、起动链信号锚点、信号语义）。
 
 ## 0. 结论分级（最高优先级规则）
 
@@ -125,3 +126,5 @@ license: MIT
 3. "燃烧是否建立"三角验证：喷油消耗 > 0（注意可能只是喷油指令量，不等价于实际燃烧）＋ 飞轮扭矩估计转正 ＋ 转速不再单调衰减。拖转峰值后转速单调下滑 = 无有效燃烧扭矩；EMS 短暂判 RUNNING 不代表燃烧成功。
 4. 策略时序审查：起动命令到 STOP 的窗口时长、发电负载施加的时刻与深度 vs 燃烧扭矩（负载 + 摩擦扭矩 ≈ 燃烧扭矩上限时发动机必然失速）。区分"硬件点不着"与"策略加载过早/超时中止"，最直接的验证是取一次成功起动样本做同窗时序对比。
 5. 常见误区：EMS 当前 DTC = 0 且 Startfailure = 0 ≠ 无故障——1 秒内的燃烧失败可能来不及置码；要写明局限并建议诊断仪读取 DTC 快照/冻结帧。
+
+> 分析结束后若发现可复用的教训/领域知识（新坑、新架构、新车型语义），调用 `self-evolution` 技能沉淀回插件。

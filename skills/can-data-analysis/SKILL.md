@@ -2,7 +2,7 @@
 name: can-data-analysis
 metadata:
   author: ccb1900
-  version: "1.1"
+  version: "1.2"
 description: "Automotive CAN bus data analysis. Use this skill any time the input or output involves CAN bus logs or DBC files: read and parse .blf / .asc logs, load and validate .dbc databases, decode CAN signals (Intel/Motorola byte order, signed/unsigned, multiplexed), filter by CAN ID, standard/extended frames, analyze message periods, missing frames and abnormal gaps, detect signal dropouts/stuck values/out-of-range spikes, compare two logs, and check data integrity. Trigger when the user mentions CAN, CAN报文, 报文, DBC, BLF, ASC, 解码, 信号, ECU通信, 周期, 丢帧, 总线日志, 车辆日志分析, or asks to decode/analyze vehicle network recordings."
 license: MIT
 ---
@@ -18,6 +18,7 @@ license: MIT
 1. 先运行插件根目录的 `scripts/env_check.sh` 确认环境；若失败，运行 `scripts/setup.sh` 安装依赖后重试。
 2. 始终用 `zcode-python` 运行分析代码，禁止静默切换系统 Python。
 3. 首次接触一批数据时，先做 §1 的概览，再进入具体分析。
+4. 遇到特定车型/架构时，先查插件 `knowledge/INDEX.md` 是否已有该车型档案与领域条目（通道布局、截断清单、信号语义），避免重复踩坑。
 
 ## 1. 核心概念速查
 
@@ -204,3 +205,5 @@ mux_val = decoded["MuxSel"]          # switch 信号本身总在结果中
 - [ ] 周期异常有"正常基线 + 异常帧时间戳"证据；信号异常有"正常对照值"。
 - [ ] 结论中所有数值都能追溯到具体文件、ID、信号、时间戳。
 - [ ] 时基/单位一致（ms vs s、物理值 vs 原始值）。
+
+> 分析结束后若发现可复用的教训/领域知识（新坑、新数据形态、新车型语义），调用 `self-evolution` 技能沉淀回插件。
