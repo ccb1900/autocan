@@ -75,6 +75,37 @@ print(total, t_first, t_last)
 - **重复帧（真实日志常见）**：同一 ID 在同一标称周期内被记录多次（多通道记录、网关转发）。若某 ID 帧数远超 `时长/标称周期`，先按周期窗口聚合到"有效发送序列"再做周期统计，否则中位数/基线会被重复帧污染（实测案例：10ms 报文被记录 7 遍，median gap≈0）。
 - **多通道日志（先于重复帧处理）**：先看各通道帧数与各自 ID 集合；同一 ID 出现在 N 条通道且计数接近 = 网关复制（正常现象，不是数据错误）。随后的时间线、周期、存活检查都限定在单条业务通道上做（用 `helpers.group_by_channel_id`），混合多通道会污染周期基线与 gap 统计。
 
+### 3.1 MDF4/MF4（CANape、INCA、CANoe 导出，用 asammdf）
+
+`python-can` 不读 MDF4；用 `asammdf`（已在 requirements-can.txt 中）。识别标准是 **Vector CAN bus logging 约定**：通道组 `acq_name` 为 `CAN<n>`，成员通道为 `CAN<n>.CAN_DataFrame.ID / .DataBytes / .IDEXT / .Dir` 等。
+
+```python
+import re
+import numpy as np
+from asammdf import MDF
+
+mdf = MDF("measurement.mf4")
+can_bus_re = re.compile(r"(?i:CAN)(\d+)")
+
+for group in mdf.groups:
+    acq = group.channel_group.acq_name or ""
+    if not can_bus_re.fullmatch(acq):
+        continue                       # 跳过普通测量信号通道组
+    prefix = f"{acq}.CAN_DataFrame"
+    sel = mdf.select([f"{prefix}.ID", f"{prefix}.DataBytes"])
+    ids = sel[0].samples               # u32 报文 ID
+    data = sel[1].samples              # 每帧字节数组（bytearray / uint8 数组）
+    master = group.master_channel_name
+    ts = mdf.get(master, raw=True).timestamps   # master 时间轴
+```
+
+要点：
+
+- 一份 MF4 可能同时含多条总线（`CAN1`/`CAN2`…）与普通测量通道（温度/电流采样），先按 `acq_name` 分清，CAN 帧流分析与 ASC/BLF 相同（转成 `can.Message` 后走 §3 流程；`helpers.load_frames("x.mf4")` 已实现该转换）。
+- 带 DBC 信号解码：`mdf.get_can_signal("CAN1.报文名.信号名", database="matrix.dbc")` 直接返回物理值序列，适合快速抽信号；批量全量解码仍建议转 `can.Message` 走 cantools 统一路径。
+- CANoe 导出时常把 DBC 以附件形式嵌入 MF4；`canmatrix.load_can_database` 与附件 md5 缓存可复用嵌入库，但优先用用户提供的外部 DBC 并核对版本。
+- `.dat`（CANape 老格式）走 `MDF(..., version=...)` 同一路径；若文件不是 CAN bus logging 结构（纯测量 MF4），报错信息要说清"该文件无 CAN_DataFrame 通道组"，不要臆造帧数据。
+
 ## 4. 加载 DBC（cantools）
 
 ```python

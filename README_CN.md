@@ -24,13 +24,25 @@
 
 ## 安装
 
-### 方式 A —— 本地目录市场（推荐）
+### 方式 A —— 直接添加本仓库（已实测）
 
-1. 克隆本仓库。
-2. 在仓库的父目录准备 `marketplace.json`（见方式 B 布局），或在 ZCode 中打开 **插件市场 → 添加 → 添加插件市场**，粘贴包含该 `marketplace.json` 的目录路径。
+仓库根自带 `marketplace.json`（source 即插件本身），克隆本仓库后无需任何额外文件即可安装：
+
+1. 克隆本仓库（或下载解压）。
+2. 在 ZCode 中打开 **插件市场 → 添加 → 添加插件市场**，粘贴**克隆出的仓库目录**路径。
 3. 在添加的市场中安装并启用 **AutoCAN**。
 
-### 方式 B —— dev marketplace 布局
+CLI 等价操作（ZCode 桌面版自带 zcode CLI）：
+
+```bash
+git clone https://github.com/ccb1900/autocan.git
+zcode plugins marketplace add <克隆的autocan目录>
+zcode plugins install autocan@autocan
+```
+
+### 方式 B —— dev marketplace 布局（开发态）
+
+在插件源码旁维护工作区级市场，便于边开发边安装：
 
 ```text
 <父目录>/
@@ -38,7 +50,7 @@
   autocan/              # 本仓库 = 插件根目录
 ```
 
-CLI 等价操作（ZCode 桌面版自带 zcode CLI）：
+CLI 等价操作：
 
 ```bash
 zcode plugins marketplace add <父目录>
@@ -50,7 +62,7 @@ zcode plugins install autocan@dev-autocan-local
 ```bash
 # 把 CAN 依赖装入 ZCode 预装 Python（绝不使用系统 Python）
 scripts/setup.sh
-# 校验：解释器、python-can/cantools 版本与支持范围
+# 校验：解释器、python-can/cantools/asammdf 版本与支持范围
 scripts/env_check.sh
 ```
 
@@ -62,6 +74,7 @@ scripts/env_check.sh
 - Python 依赖（由 `scripts/setup.sh` 安装到 `zcode-python`）：
   - `python-can>=4.3,<5`（实测 4.7.0）
   - `cantools>=39,<47`（实测 46.0.0；注意 cantools ≥ 45 启用新 Conversion API，本插件 Skills 示例只使用 39–46 均稳定的 API）
+  - `asammdf>=8,<9`（实测 8.8.35；仅 MDF4/MF4 测量文件（CANape/INCA/CANoe 导出）需要）
 - Excel/Word 输出由 ZCode 内置表格/文档插件完成，AutoCAN 不安装任何 Office 处理库。
 
 ## 运行测试

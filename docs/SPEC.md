@@ -97,12 +97,14 @@ AutoCAN 的 Skills 教会 Agent 如何正确完成这些工作，而不是将所
 | --- | --- |
 | python-can | CAN 消息读取、ASC/BLF 文件解析 |
 | cantools | DBC 文件解析、CAN 信号解码 |
+| asammdf | MDF4/MF4 测量文件解析（CANape/INCA/CANoe 导出，0.3.0 按需兑现引入） |
 
 **实测确定**的依赖约束（在 ZCode Python 3.12.16 环境验证通过）：
 
 ```
 python-can>=4.3,<5
 cantools>=39,<47
+asammdf>=8,<9
 ```
 
 说明：任务书初稿猜测 `cantools>=39,<42`，实测环境中可安装且验证兼容的版本为 46.0.0，故按实测放宽上界；下界 39 保留以覆盖较老环境。版本约束以后续实测为准，不凭版本号假定兼容。
@@ -111,11 +113,10 @@ cantools>=39,<47
 
 | Python 包 | 引入条件 |
 | --- | --- |
-| numpy | 数值计算环境缺失时 |
 | pandas | 结构化数据分析环境缺失时 |
 | scipy | 需要滤波、频谱或高级信号处理时 |
 | plotly | 需要交互式图表时 |
-| canmatrix | 需要其他 CAN 数据库格式转换时 |
+| canmatrix | 其他 CAN 数据库格式转换时（0.3.0 起随 asammdf 附带可用） |
 
 不为了看起来功能完整而一次性安装大量依赖。优先检测并复用 ZCode 已有 Python 包。
 

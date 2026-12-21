@@ -30,15 +30,68 @@ def load_dbc(path: str = DBC_PATH) -> cantools.database.Database:
 
 
 def load_frames(path: str) -> list[can.Message]:
-    """Read an ASC or BLF log into a list of can.Message (fine for small logs)."""
+    """Read an ASC, BLF or MDF4/MF4 log into a list of can.Message.
+
+    MDF4 support requires asammdf and expects Vector-style CAN bus logging
+    (channel group acq_name CAN<n> with CAN<n>.CAN_DataFrame.* members).
+    """
     suffix = os.path.splitext(path)[1].lower()
     if suffix == ".asc":
         reader = can.ASCReader(path)
     elif suffix == ".blf":
         reader = can.BLFReader(path)
+    elif suffix in (".mf4", ".mdf4", ".dat"):
+        return _load_mdf4_frames(path)
     else:
         raise ValueError(f"unsupported log format: {suffix}")
     return list(reader)
+
+
+def _load_mdf4_frames(path: str) -> list[can.Message]:
+    """Convert a CAN bus logging MF4 (Vector convention) into can.Message objects.
+
+    Real MF4 fixtures are not shipped (the repo has no CANoe to write them);
+    verify this path with a user-provided MF4 before relying on it.
+    """
+    import re
+
+    import numpy as np
+    from asammdf import MDF
+
+    can_bus_re = re.compile(r"(?i:CAN)(\d+)")
+    mdf = MDF(path)
+    frames: list[can.Message] = []
+    for group in mdf.groups:
+        acq_name = group.channel_group.acq_name or ""
+        bus_match = can_bus_re.fullmatch(acq_name)
+        if not bus_match:
+            continue  # not a CAN bus logging channel group
+        prefix = f"{acq_name}.CAN_DataFrame"
+        member_names = {cn.name for cn in group.channels}
+
+        selected = mdf.select([f"{prefix}.ID", f"{prefix}.DataBytes"])
+        ids = selected[0].samples
+        raw_data = selected[1].samples
+        if f"{prefix}.IDEXT" in member_names:
+            ext = mdf.select([f"{prefix}.IDEXT"])[0].samples
+        else:
+            ext = np.zeros(len(ids), dtype=np.uint8)
+        master = group.master_channel_name
+        ts = mdf.get(master, raw=True).timestamps if master else np.arange(len(ids), dtype=float)
+        bus_nr = int(bus_match.group(1)) or 1
+        for i in range(len(ids)):
+            payload = raw_data[i]
+            payload = bytes(payload.tolist()) if isinstance(payload, np.ndarray) else bytes(payload)
+            frames.append(can.Message(
+                timestamp=float(ts[i]),
+                channel=bus_nr,
+                arbitration_id=int(ids[i]),
+                is_extended_id=bool(ext[i]),
+                data=payload,
+                dlc=len(payload),
+            ))
+    frames.sort(key=lambda m: m.timestamp)
+    return frames
 
 
 def group_by_id(frames: list[can.Message]) -> dict[int, list[can.Message]]:

@@ -1,0 +1,19 @@
+{
+  "name": "autocan",
+  "plugins": [
+    {
+      "name": "autocan",
+      "source": ".",
+      "version": "0.3.0",
+      "description": "Automotive CAN bus data analysis for the ZCode Agent: read ASC/BLF/MF4 logs, decode signals with DBC, detect period/frame anomalies, analyze fault time windows, and produce traceable Excel/Word deliverables.",
+      "displayName": "AutoCAN",
+      "displayName_i18n": {
+        "zh-CN": "AutoCAN 汽车 CAN 数据分析"
+      },
+      "description_i18n": {
+        "zh-CN": "面向 ZCode Agent 的汽车 CAN 总线数据分析：读取 ASC/BLF/MF4 日志、按 DBC 解码信号、检测报文周期与丢帧异常、围绕故障时间窗开展诊断分析并生成 Excel/Word 交付物。"
+      },
+      "category": "developer-tools"
+    }
+  ]
+}

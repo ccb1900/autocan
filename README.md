@@ -18,21 +18,32 @@ AutoCAN is a **ZCode plugin**. After installing it, you can ask the ZCode Agent 
 
 | Skill | Purpose |
 | --- | --- |
-| `can-data-analysis` | Reading ASC/BLF logs, loading/validating DBC, decoding signals (Intel/Motorola, signed/unsigned, multiplexed), period statistics, gap/missing-frame detection, signal spike/out-of-range/stuck analysis, multi-file comparison, data integrity checks |
+| `can-data-analysis` | Reading ASC/BLF/MF4 logs, loading/validating DBC, decoding signals (Intel/Motorola, signed/unsigned, multiplexed), period statistics, gap/missing-frame detection, signal spike/out-of-range/stuck analysis, multi-file comparison, data integrity checks |
 | `automotive-fault-diagnosis` | Symptom structuring, fault time-window locating, ECU/message/signal selection, normal-vs-abnormal comparison, multi-signal correlation, hypothesis with evidence/counter-evidence/alternatives, strict conclusion grading (fact / anomaly / hypothesis / confirmed root cause) |
 | `automotive-reporting` | Deliverables: Excel data workbook + Word fault-analysis report via ZCode's built-in spreadsheet/document plugins, with full traceability (file → message → signal → timestamp → value) |
 | `self-evolution` | Self-improvement loop: distills durable pitfalls and domain knowledge discovered in real sessions back into the plugin (skills + `knowledge/` base), with dedup gates, runnable-verification requirements and a marketplace-sync step so improvements actually reach future sessions |
 
 ## Installation
 
-### Option A — local directory marketplace (recommended for local use)
+### Option A — add this repository directly (verified)
 
-1. Clone this repository.
-2. In ZCode: **Plugin Marketplace → Add → Add Plugin Marketplace**, and paste the path of the **parent directory that contains a `marketplace.json`**.
-   - If you cloned to `~/code/autocan`, create `~/code/marketplace.json` beside it (see Option B layout) or point the marketplace at a directory containing `autocan/` plus a `marketplace.json` listing `./autocan`.
+The repository root ships a `marketplace.json` whose source is the plugin itself, so any clone of this repo is directly installable — no extra files needed:
+
+1. Clone this repository (or download and unzip it).
+2. In ZCode: **Plugin Marketplace → Add → Add Plugin Marketplace**, and paste the path of the **cloned repository folder**.
 3. Install **AutoCAN** from the added marketplace and enable it.
 
-### Option B — dev marketplace layout
+CLI equivalent (ZCode desktop ships `zcode` via its app bundle):
+
+```bash
+git clone https://github.com/ccb1900/autocan.git
+zcode plugins marketplace add <path-to-cloned-autocan>
+zcode plugins install autocan@autocan
+```
+
+### Option B — dev marketplace layout (workspace-side)
+
+Keep a workspace-level marketplace beside the plugin source (handy while developing):
 
 ```text
 <parent-dir>/
@@ -40,7 +51,7 @@ AutoCAN is a **ZCode plugin**. After installing it, you can ask the ZCode Agent 
   autocan/              # this repository = the plugin root
 ```
 
-CLI equivalent (ZCode desktop ships `zcode` via its app bundle):
+CLI equivalent:
 
 ```bash
 zcode plugins marketplace add <parent-dir>
@@ -52,7 +63,7 @@ zcode plugins install autocan@dev-autocan-local
 ```bash
 # Install CAN tooling into ZCode's preinstalled Python (never system Python)
 scripts/setup.sh
-# Verify: interpreter, python-can/cantools versions and supported ranges
+# Verify: interpreter, python-can/cantools/asammdf versions and supported ranges
 scripts/env_check.sh
 ```
 
@@ -64,6 +75,7 @@ scripts/env_check.sh
 - Python packages (installed by `scripts/setup.sh` into `zcode-python`):
   - `python-can>=4.3,<5` (verified with 4.7.0)
   - `cantools>=39,<47` (verified with 46.0.0 — note: cantools ≥ 45 uses the new Conversion API; the skills' examples only use APIs stable across 39–46)
+  - `asammdf>=8,<9` (verified with 8.8.35; only needed for MDF4/MF4 measurements from CANape/INCA/CANoe)
 - Excel/Word outputs are produced by ZCode's built-in spreadsheet/document plugins. AutoCAN installs no Office libraries.
 
 ## Running the tests
