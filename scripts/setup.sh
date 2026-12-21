@@ -84,6 +84,7 @@ BOUNDS = {
     "can": (ver_tuple("4.3"), ver_tuple("5")),
     "cantools": (ver_tuple("39"), ver_tuple("47")),
     "asammdf": (ver_tuple("8"), ver_tuple("9")),
+    "yaml": (ver_tuple("5.4"), ver_tuple("7")),  # PyYAML (import name: yaml)
 }
 failed = False
 for mod, (lo, hi) in BOUNDS.items():

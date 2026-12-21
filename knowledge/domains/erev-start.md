@@ -2,6 +2,39 @@
 
 状态：raw（来源：增程器行驶中自动起动失败案例，2026-12，XY-A 车型；信号名随车型变化，链条与量级可迁移）
 
+## 预期事件序列模板（系统行为重建用，配合 helpers.first_deviation）
+
+事件命名是车型语义，换车型/换版本必须重核对；窗口值来自**单次失败案例的实测锚点**，
+只可作"对照起点"，不是正常值域（无成功样本，见文末待补资料清单）：
+
+```yaml
+name: erev-auto-start        # XY-A（Matrix_ECANFD_OIB v4.0.0），ch3
+verified_by: 2026-12 失败案例实测（erev-start.md 各节锚点）
+name_map:                    # 信号变化 -> 事件（helpers.signal_events 输入）
+  - {signal: PDCU_engStartCmd_P,   old: 0, new: 1, event: start_cmd}
+  - {signal: EMS_EngRunningSt_P,   old: 1, new: 2, event: cranking}
+  - {signal: EMS_EngRunningSt_P,   old: 2, new: 3, event: running}
+  - {signal: PDCU_engStopCmd_P,    old: 0, new: 1, event: stop_cmd}
+  - {signal: EMS_EngRunningSt_P,   old: 3, new: 6, event: autostopping}
+  - {signal: EMS_EngRunningSt_P,   old: 6, new: 1, event: back_ready}
+expected:                    # 窗口为本次实测（失败案例），仅供对照定位
+  - {name: start_cmd}
+  - {name: cranking,   max_after_prev_s: 0.05}    # 实测 16ms；失败案例下界
+  - {name: running,    max_after_prev_s: 3.0}     # 实测拖转 1.4s 后进入 RUNNING
+  - {name: stop_cmd,   min_after_prev_s: 0}       # 本次 1.2s 后被叫停——是否正常待成功样本对照
+  - {name: autostopping, max_after_prev_s: 0.05}  # 实测 12ms
+```
+
+用法与边界（见 automotive-fault-diagnosis §6a）：
+
+- `expected` 中的窗口是**失败案例实测值**：cranking 16ms、autostopping 12ms 属指令响应时序
+  （多案例一致后可收紧为"正常范围"）；running→stop_cmd 的 1.2s 无正常值域——无模板资格，
+  只作对照展示。
+- 同车型成功起动样本到位后：重算各 `min/max_after_prev_s`，并把失败案例的事件序列与之
+  `first_deviation` 对照，才能区分"策略加载过早"与"硬件点不着"。
+- 合成场景的完整闭环案例（正常 + 负载过早注入）在 `tests/cases/synthetic-erev-*.yaml`，
+  用于回归验证重建机制本身。
+
 ## 起动链与各环节量级（实测参考值）
 
 | 环节 | 信号锚点 | 实测量级（1.5L 增程器参考） |

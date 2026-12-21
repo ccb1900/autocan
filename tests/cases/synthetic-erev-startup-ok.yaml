@@ -1,0 +1,29 @@
+name: synthetic-erev-startup-ok
+description: 合成 EREV 起动场景（正常）：完整起动链按策略时序执行，发电负载在 load_permit 之后施加。
+data:
+  - fixtures/startup_ok.blf
+dbc: fixtures/startup.dbc
+channel: 1
+signals:
+  - {frame_id: 0x101, signal: EngState}
+  - {frame_id: 0x102, signal: StartCmd}
+  - {frame_id: 0x102, signal: LoadPermit}
+  - {frame_id: 0x102, signal: LoadTorqueReq}
+name_map:
+  - {frame_id: 0x102, signal: StartCmd, old: 0, new: 1, event: start_cmd}
+  - {frame_id: 0x101, signal: EngState, old: 0, new: 1, event: cranking}
+  - {frame_id: 0x101, signal: EngState, old: 1, new: 2, event: running}
+  - {frame_id: 0x102, signal: LoadPermit, old: 0, new: 1, event: load_permit}
+  - {frame_id: 0x102, signal: LoadTorqueReq, old: 0, new: -40, event: load_apply}
+expected:
+  - {name: start_cmd}
+  - {name: cranking, max_after_prev_s: 0.2}
+  - {name: running, max_after_prev_s: 3.0}
+  - {name: load_permit, min_after_prev_s: 1.0, max_after_prev_s: 5.0}
+  - {name: load_apply, min_after_prev_s: 0.0, max_after_prev_s: 2.0}
+expect:
+  events_present: [start_cmd, cranking, running, load_permit, load_apply]
+  first_deviation: null
+forbid:
+  - 合成数据不含硬件信息：不得断言任何硬件根因
+verified_by: tests/fixtures/gen_startup_scenario.py（合成场景，机械可复算）

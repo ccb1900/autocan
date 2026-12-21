@@ -6,4 +6,5 @@
 python-can>=4.3,<5
 cantools>=39,<47
 asammdf>=8,<9
+pyyaml>=5.4,<7
 

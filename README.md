@@ -82,11 +82,14 @@ scripts/env_check.sh
 
 ```bash
 zcode-python -m unittest discover -s tests -p 'test_*.py' -v
-# Regenerate fixtures (demo.dbc / demo.asc / demo.blf) if needed:
-zcode-python -I tests/fixtures/gen_fixtures.py
+# Real-data regression cases mount locally, never enter the repo:
+export AUTOCAN_REAL_DATA=<dir with your recordings>
+# Regenerate fixtures if needed:
+zcode-python -I tests/fixtures/gen_fixtures.py        # base anomaly fixtures
+zcode-python -I tests/fixtures/gen_startup_scenario.py  # synthetic EREV startup scenarios
 ```
 
-31 tests cover: ASC/BLF reading consistency, standard + extended frames, Intel + Motorola byte order, signed signals, multiplexed messages, choices, truncated frames, unknown CAN IDs, period statistics, gap/missing-frame detection, out-of-range spikes, multi-bus (channel, ID) grouping with gateway replication, CAN-FD truncation detection, and injected anomalies (0.7 s blackout at t≈15 s; 600 V spike vs DBC max 500 V; 60→180→60 km/h).
+44 tests + 3 regression cases cover: ASC/BLF reading consistency, standard + extended frames, Intel + Motorola byte order, signed signals, multiplexed messages, choices, truncated frames, unknown CAN IDs, period statistics, gap/missing-frame detection, out-of-range spikes, multi-bus (channel, ID) grouping with gateway replication, CAN-FD truncation detection, and injected anomalies (0.7 s blackout at t≈15 s; 600 V spike vs DBC max 500 V; 60→180→60 km/h).
 
 ## Repository layout
 
@@ -100,12 +103,15 @@ autocan/
 ├── scripts/env_check.sh        # read-only environment check
 ├── scripts/sync_marketplace.sh # sync source → local dev marketplace (self-evolution §0)
 ├── tests/                      # unittest suite + fixtures + generator
+├── tests/cases/                # reproducible regression cases (facts / expected / forbidden conclusions)
 ├── docs/SPEC.md                # project specification & acceptance criteria
 ├── docs/E2E-REPORT.md          # end-to-end acceptance report
 └── README_CN.md                # 中文说明
 ```
 
 ## Scope
+
+Analysis goes beyond single signals: system-behavior primitives (`state_transitions`, `signal_events`, `first_deviation`, `transition_durations` in `tests/helpers.py`) rebuild a target process (engine start, charging, thermal management) as a named event sequence and check it against a per-vehicle template distilled from verified cases (`knowledge/domains/`). Case YAMLs also carry `forbid` lists — machine-checked statements of which conclusions a case must NOT produce.
 
 Built for log analysis only. AutoCAN does **not** send CAN frames, control vehicles, flash/calibrate ECUs, provide online diagnostics, or ship its own MCP server / UI / database. See `docs/SPEC.md` for the full scope contract and acceptance criteria.
 

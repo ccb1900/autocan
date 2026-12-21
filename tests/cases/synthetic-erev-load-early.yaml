@@ -1,0 +1,36 @@
+name: synthetic-erev-load-early
+description: 合成 EREV 起动场景（注入异常）：发电负载在策略允许位（load_permit）之前施加，验证 first_deviation 能定位过早事件。
+data:
+  - fixtures/startup_fault.blf
+dbc: fixtures/startup.dbc
+channel: 1
+signals:
+  - {frame_id: 0x101, signal: EngState}
+  - {frame_id: 0x102, signal: StartCmd}
+  - {frame_id: 0x102, signal: LoadPermit}
+  - {frame_id: 0x102, signal: LoadTorqueReq}
+name_map:
+  - {frame_id: 0x102, signal: StartCmd, old: 0, new: 1, event: start_cmd}
+  - {frame_id: 0x101, signal: EngState, old: 0, new: 1, event: cranking}
+  - {frame_id: 0x101, signal: EngState, old: 1, new: 2, event: running}
+  - {frame_id: 0x102, signal: LoadPermit, old: 0, new: 1, event: load_permit}
+  - {frame_id: 0x102, signal: LoadTorqueReq, old: 0, new: -40, event: load_apply}
+expected:
+  - {name: start_cmd}
+  - {name: cranking, max_after_prev_s: 0.2}
+  - {name: running, max_after_prev_s: 3.0}
+  - {name: load_permit, min_after_prev_s: 1.0, max_after_prev_s: 5.0}
+  - {name: load_apply, min_after_prev_s: 0.0, max_after_prev_s: 2.0}
+expect:
+  events_present: [start_cmd, cranking, running, load_permit, load_apply]
+  # load_apply (t=6.6) fires BEFORE load_permit (t=8.0): the runner must
+  # locate it as a premature event at template step 3 (load_permit).
+  first_deviation:
+    type: premature
+    step: 3
+    expected_name: load_permit
+    event_name: load_apply
+forbid:
+  - 合成数据不含硬件信息：不得断言硬件根因
+  - 偏离点说明"负载施加早于策略允许位"，不等于确认了 OEM 策略语义（load_permit 的真实含义需车型文档）
+verified_by: tests/fixtures/gen_startup_scenario.py（合成场景，机械可复算）

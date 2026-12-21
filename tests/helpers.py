@@ -218,3 +218,117 @@ def signal_values(
         if signal in values:
             out.append((ts, values[signal]))
     return out
+
+
+# ── System-behavior primitives (0.5.0): turn message streams into named event
+# sequences and check them against an expected-sequence template. The naming of
+# events (which signal change means what) is vehicle semantics and lives in
+# knowledge/ templates; only the mechanical parts are code. ──
+
+
+def state_transitions(
+    samples: list[tuple[float, object]], min_hold_s: float = 0.0
+) -> list[dict]:
+    """Extract state transitions from a (timestamp, state) series.
+
+    Returns [{"t", "from", "to", "hold_prev"}] sorted by time. With
+    min_hold_s > 0, a change that reverts within min_hold_s is treated as a
+    glitch: both it and its revert are dropped from the output.
+    """
+    if not samples:
+        return []
+    ordered = sorted(samples, key=lambda x: x[0])
+    raw: list[dict] = []
+    for (t1, s1), (t2, s2) in zip(ordered, ordered[1:]):
+        if s2 != s1:
+            raw.append({"t": t2, "from": s1, "to": s2, "hold_prev": t2 - t1})
+    if min_hold_s <= 0:
+        return raw
+    # Drop transitions whose new state reverts within min_hold_s (glitches).
+    kept: list[dict] = []
+    i = 0
+    while i < len(raw):
+        cur = raw[i]
+        nxt = raw[i + 1] if i + 1 < len(raw) else None
+        if nxt is not None and nxt["to"] == cur["from"] and nxt["t"] - cur["t"] < min_hold_s:
+            i += 2  # glitch pair: change + revert are both ignored
+            continue
+        kept.append(cur)
+        i += 1
+    return kept
+
+
+def signal_events(
+    changes: list[tuple[float, object, object]],
+    name_map: dict,
+) -> list[dict]:
+    """Name signal changes into events via name_map {(old, new): "event_name"}.
+
+    `changes` items are (timestamp, old_value, new_value). Unmatched changes
+    are ignored (the template defines which transitions matter). Returns
+    [{"t", "name", "detail"}] sorted by time.
+    """
+    out = []
+    for t, old, new in changes:
+        name = name_map.get((old, new))
+        if name is None:
+            continue
+        out.append({"t": t, "name": name, "detail": f"{old}->{new}"})
+    out.sort(key=lambda e: e["t"])
+    return out
+
+
+def transition_durations(events: list[dict]) -> dict[tuple[str, str], list[float]]:
+    """Durations between consecutive events, keyed (name_prev, name_next).
+
+    Basis for stage-duration baselines (e.g. cranking duration distribution).
+    """
+    out: dict[tuple[str, str], list[float]] = defaultdict(list)
+    for a, b in zip(events, events[1:]):
+        out[(a["name"], b["name"])].append(b["t"] - a["t"])
+    return dict(out)
+
+
+def first_deviation(
+    events: list[dict],
+    expected: list[dict],
+) -> dict | None:
+    """Find the first deviation of a named-event sequence from its template.
+
+    expected items: {"name", "min_after_prev_s"?, "max_after_prev_s"?} —
+    delays relative to the previous matched event (first item: relative to
+    the first event in `events`, or unconstrained if no bounds given).
+
+    Deviation types: "premature" (event observed before its template slot),
+    "unexpected" (event not in the template), "overdue" (max delay violated),
+    "early" (min delay violated), "missing" (template slot never matched).
+    Returns None when the sequence matches the template.
+    """
+    if not expected:
+        return None
+    allowed = {item["name"] for item in expected}
+    prev_t = events[0]["t"] if events else None
+    j = 0  # next expected template slot
+    for ev in events:
+        if j < len(expected) and ev["name"] == expected[j]["name"]:
+            item = expected[j]
+            delay = ev["t"] - prev_t if prev_t is not None else 0.0
+            if item.get("min_after_prev_s") is not None and delay < item["min_after_prev_s"]:
+                return {"type": "early", "step": j, "expected": item,
+                        "event": ev, "measured_delay": delay}
+            if item.get("max_after_prev_s") is not None and delay > item["max_after_prev_s"]:
+                return {"type": "overdue", "step": j, "expected": item,
+                        "event": ev, "measured_delay": delay}
+            prev_t = ev["t"]
+            j += 1
+        elif ev["name"] not in allowed:
+            return {"type": "unexpected", "step": j, "expected": expected[j] if j < len(expected) else None,
+                    "event": ev}
+        elif j < len(expected):
+            return {"type": "premature", "step": j, "expected": expected[j],
+                    "event": ev}
+        else:
+            return {"type": "unexpected", "step": j, "expected": None, "event": ev}
+    if j < len(expected):
+        return {"type": "missing", "step": j, "expected": expected[j], "event": None}
+    return None

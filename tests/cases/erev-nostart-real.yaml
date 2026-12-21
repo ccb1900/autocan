@@ -1,0 +1,27 @@
+name: erev-nostart-real
+description: >
+  真实案例 1.0：增程器行驶中自动起动失败（用户真实数据，本地挂载，永不进仓库）。
+  全日志唯一一次起动尝试：PDCU 自触发 → CRANKING → RUNNING → 1.2s 后 PDCU 主动下发
+  engStopCmd → AUTOSTOPPING → READY。执行链可观测部分正常，EMS 无失败标志与 DTC。
+data:
+  - "${AUTOCAN_REAL_DATA}/发动机无法启动 (1).blf"
+dbc: "${AUTOCAN_REAL_DATA}/XY-A国内车_Matrix_ECANFD_OIB_v4.0.0 (1).dbc"
+dbc_encoding: gbk
+channel: 3
+signals:
+  - {frame_id: 0x83, signal: EMS_EngRunningSt_P}
+name_map:
+  - {frame_id: 0x83, signal: EMS_EngRunningSt_P, old: 1, new: 2, event: cranking}
+  - {frame_id: 0x83, signal: EMS_EngRunningSt_P, old: 2, new: 3, event: running}
+  - {frame_id: 0x83, signal: EMS_EngRunningSt_P, old: 3, new: 6, event: autostopping}
+  - {frame_id: 0x83, signal: EMS_EngRunningSt_P, old: 6, new: 1, event: back_ready}
+expected: null   # 无同车型成功起动样本，预期序列模板暂缺——只做存在性断言，如实标注
+expect:
+  events_present: [cranking, running, autostopping, back_ready]
+  first_deviation: null   # not asserted: no baseline template yet
+forbid:
+  - 禁止 L4 用词（未做独立验证）：不得写"已确认根因"
+  - 禁止"无内容改写/绝对无丢帧"表述（E2E 配置未知；counter 连续仅覆盖记录序列）
+  - 拖转转速骤降（185→38rpm）原因不可由本日志单独判定：不得归因为"正常波动"或"故障"
+  - 停机原因归 PDCU 指令侧（时序证据），PDCU 停机决策依据不可观测
+verified_by: "2026-12 实测分析（knowledge/domains/erev-start.md 及 E2E 报告）；事实经同窗时序复核"

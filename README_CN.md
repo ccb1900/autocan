@@ -81,11 +81,14 @@ scripts/env_check.sh
 
 ```bash
 zcode-python -m unittest discover -s tests -p 'test_*.py' -v
-# 需要时重新生成样本（demo.dbc / demo.asc / demo.blf）：
-zcode-python -I tests/fixtures/gen_fixtures.py
+# 真实数据回归案例本地挂载（真实数据永不进仓库）：
+export AUTOCAN_REAL_DATA=<存放日志的本地目录>
+# 需要时重新生成样本：
+zcode-python -I tests/fixtures/gen_fixtures.py          # 基础异常样本
+zcode-python -I tests/fixtures/gen_startup_scenario.py  # 合成 EREV 起动场景
 ```
 
-26 个测试覆盖：ASC/BLF 读取一致性、标准帧 + 扩展帧、Intel + Motorola 字节序、有符号信号、多路复用报文、choices 枚举、截断帧、未知 CAN ID、周期统计、丢帧/间隔检测、越界跳变，以及三处注入异常（t≈15s 处 0.7s 黑窗；600V 越界 vs DBC 上限 500V；60→180→60 km/h 跳变）。
+44 个测试 + 3 个回归案例覆盖：ASC/BLF 读取一致性、标准帧 + 扩展帧、Intel + Motorola 字节序、有符号信号、多路复用报文、choices 枚举、截断帧、未知 CAN ID、周期统计、丢帧/间隔检测、越界跳变，以及三处注入异常（t≈15s 处 0.7s 黑窗；600V 越界 vs DBC 上限 500V；60→180→60 km/h 跳变）。
 
 ## 仓库结构
 
