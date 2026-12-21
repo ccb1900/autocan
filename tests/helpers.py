@@ -50,6 +50,50 @@ def group_by_id(frames: list[can.Message]) -> dict[int, list[can.Message]]:
     return dict(groups)
 
 
+def group_by_channel_id(
+    frames: list[can.Message],
+) -> dict[tuple[int, int], list[can.Message]]:
+    """Group frames by (channel, arbitration_id) — required for multi-bus logs.
+
+    Gateway-replicated messages show up with near-identical counts on several
+    channels; period/aliveness/timeline analysis must pick one business
+    channel. See skills/can-data-analysis/SKILL.md §1/§3.
+    """
+    groups: dict[tuple[int, int], list[can.Message]] = defaultdict(list)
+    for msg in frames:
+        groups[(msg.channel, msg.arbitration_id)].append(msg)
+    for msgs in groups.values():
+        msgs.sort(key=lambda m: m.timestamp)
+    return dict(groups)
+
+
+def detect_truncation(
+    frames: list[can.Message], db: cantools.database.Database
+) -> dict[int, dict]:
+    """Flag IDs whose log payloads are shorter than the DBC message length.
+
+    Returns frame_id -> {"dbc_len", "min_data_len", "truncated", "total"},
+    keeping only IDs with at least one truncated frame. Classic-CAN recordings
+    of a CAN FD matrix truncate every long message to 8 bytes; signals beyond
+    byte 8 are unreadable in such logs. See skills/can-data-analysis/SKILL.md §5.
+    """
+    lengths = {m.frame_id: m.length for m in db.messages}
+    out: dict[int, dict] = {}
+    for msg in frames:
+        dbc_len = lengths.get(msg.arbitration_id)
+        if dbc_len is None:
+            continue
+        entry = out.setdefault(
+            msg.arbitration_id,
+            {"dbc_len": dbc_len, "min_data_len": len(msg.data), "truncated": 0, "total": 0},
+        )
+        entry["total"] += 1
+        entry["min_data_len"] = min(entry["min_data_len"], len(msg.data))
+        if len(msg.data) < dbc_len:
+            entry["truncated"] += 1
+    return {fid: e for fid, e in out.items() if e["truncated"]}
+
+
 def decode_all(
     frames: list[can.Message], db: cantools.database.Database
 ) -> tuple[dict[int, list[tuple[float, dict]]], Counter, Counter]:

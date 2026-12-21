@@ -2,7 +2,7 @@
 name: can-data-analysis
 metadata:
   author: ccb1900
-  version: "1.0"
+  version: "1.1"
 description: "Automotive CAN bus data analysis. Use this skill any time the input or output involves CAN bus logs or DBC files: read and parse .blf / .asc logs, load and validate .dbc databases, decode CAN signals (Intel/Motorola byte order, signed/unsigned, multiplexed), filter by CAN ID, standard/extended frames, analyze message periods, missing frames and abnormal gaps, detect signal dropouts/stuck values/out-of-range spikes, compare two logs, and check data integrity. Trigger when the user mentions CAN, CAN报文, 报文, DBC, BLF, ASC, 解码, 信号, ECU通信, 周期, 丢帧, 总线日志, 车辆日志分析, or asks to decode/analyze vehicle network recordings."
 license: MIT
 ---
@@ -24,7 +24,8 @@ license: MIT
 | 概念 | 要点 |
 | --- | --- |
 | CAN ID | 11 位标准帧（`is_extended_id=False`）或 29 位扩展帧（`True`）。同一总线上两者可共存，比较 ID 时注意区分 |
-| DLC / data | 数据长度 0-8（经典 CAN）或更大（CAN FD）。日志帧的 dlc 可能与 DBC `length` 不一致，需检查 |
+| DLC / data | 数据长度 0-8（经典 CAN）或更大（CAN FD）。日志帧的 dlc 可能与 DBC `length` 不一致，需检查。注意 BLF 的 dlc 字段可能是 CAN FD 长度码（实测见过 dlc=10 而 `len(data)=8`）——判断字节长度一律用 `len(msg.data)`，不要用 dlc |
+| 通道（channel） | 一个 BLF 可同时记录多条总线（python-can 的 `msg.channel`）。同一报文常被网关复制到多条总线：各通道帧数几乎相同、同一 ID 总量成倍膨胀。所有按 ID 的统计/周期/存活/时间线分析都要按 `(channel, ID)` 分组并只取一条业务通道 |
 | Intel（little-endian） | 信号低位字节在前；cantools 中 `byte_order="little_endian"` |
 | Motorola（big-endian） | 高位字节在前；cantools 中 `byte_order="big_endian"`。同一报文可混有两种字节序 |
 | 物理值转换 | `physical = raw * scale + offset`；cantools `decode_message(..., scaling=True)` 默认完成。带符号信号由 DBC 的 `is_signed` 决定 |
@@ -36,12 +37,13 @@ license: MIT
 ## 2. 总工作流
 
 1. **明确任务**：输入文件路径、目标 ID/信号/ECU、时间范围、期望输出。
-2. **概览（必做）**：文件类型、帧总数、时间范围、ID 列表与占比。
+2. **概览（必做）**：文件类型、帧总数、时间范围、ID 列表与占比；多通道日志按 `(channel, ID)` 统计并核对各通道帧数；对 DBC `length` > 8 的报文核对日志实际 `len(data)`（截断征兆，见 §5）。
 3. **加载 DBC 并校验**：报文数量、目标 ID 是否有定义、信号清单。
 4. **解码**：逐帧解码目标 ID，处理未知 ID 与解码失败。
 5. **分析**：按需求做周期/丢帧/信号/对比分析。
 6. **校验输出**：结论与原始帧对得上（能指出 ID、时间戳、数值）。
 7. **汇报**：事实与推断分开；给出证据表。
+8. **输出卫生**：信号清单与 choices 枚举可能上百行（实测一条信号带 1023 个枚举值），打印前截断；大结果落盘成文件再分段查看，避免撑爆输出。
 
 ## 3. 读取日志（python-can）
 
@@ -55,7 +57,7 @@ messages = can.BLFReader("log.blf")
 
 total = 0
 t_first = t_last = None
-for msg in messages:          # msg.arbitration_id, msg.is_extended_id, msg.dlc, msg.data, msg.timestamp
+for msg in messages:          # msg.arbitration_id, msg.is_extended_id, msg.dlc, msg.data, msg.timestamp, msg.channel
     total += 1
     if t_first is None:
         t_first = msg.timestamp
@@ -70,6 +72,7 @@ print(total, t_first, t_last)
 - `can.MessageSync(messages, period=...)` 可用于对齐重放，分析原始周期时不需要。
 - 读完记录 `total`：解析器静默跳过的损坏行不会出现在循环里；用文件大小/行数交叉核对数量级。
 - **重复帧（真实日志常见）**：同一 ID 在同一标称周期内被记录多次（多通道记录、网关转发）。若某 ID 帧数远超 `时长/标称周期`，先按周期窗口聚合到"有效发送序列"再做周期统计，否则中位数/基线会被重复帧污染（实测案例：10ms 报文被记录 7 遍，median gap≈0）。
+- **多通道日志（先于重复帧处理）**：先看各通道帧数与各自 ID 集合；同一 ID 出现在 N 条通道且计数接近 = 网关复制（正常现象，不是数据错误）。随后的时间线、周期、存活检查都限定在单条业务通道上做（用 `helpers.group_by_channel_id`），混合多通道会污染周期基线与 gap 统计。
 
 ## 4. 加载 DBC（cantools）
 
@@ -124,6 +127,9 @@ for msg in can.BLFReader("log.blf"):
 - 扩展帧 ID 不要做掩码截断；python-can 与 cantools 都使用完整 29 位 ID。
 - 解码失败的常见原因：DLC 短于 DBC `length`（截断帧）。可用 `db.decode_message(fid, data, allow_truncated=True)` 容忍并单独统计。
 - **DBC CAN FD 定义 vs 经典 CAN 记录（实测高频坑）**：DBC 中定义为 16/24/32/64 字节的 CAN FD 报文，日志可能只记录了经典 8 字节帧，逐帧解码全部抛 `DecodeError: Wrong data size`。此时对信号做"截断容忍重试"：先普通解码，失败再用 `allow_truncated=True`，并统计两类的数量；若目标信号位于 8 字节之后，它在该日志中**不可读**——如实报告，不要用默认值冒充。
+- **截断在概览阶段就能发现**：按 ID 统计 `len(msg.data) < DBC length` 的帧数（`helpers.detect_truncation`）。`allow_truncated=True` 会**静默跳过**放不进数据的信号——非 mux 报文的某个信号永远不出现在 decode 结果里，就是截断的直接征兆。因截断不可读的关键信号要在报告的"数据局限"中列明。
+- **解码失败率 100% ≠ 数据问题**：某 ID 全部帧解码失败且 `len(data)` 正常时，先打印第一个异常的完整 traceback 再下结论。实测高频坑：把 cantools 的 `Message` 对象当 `Database` 用（`msg.decode_message(data)`），正确写法是 `db.decode_message(fid, data)`；这类 AttributeError 被 `except Exception` 吞掉后，表象与"数据损坏"一模一样。
+- 日志打印 ID 一律用 `f"0x{fid:X}"`：计数字典的 key 是 int，直接打印会把 0x92 显示成 146，造成误读。
 - **DBC 编码（中文 DBC 常见）**：枚举 choices/注释出现乱码（如 `½ûÖ¹Æð¶¯`）时，DBC 是 GBK/GB2312 编码被按 UTF-8 读取。数值解码不受影响；需要正确显示中文时，用 `cantools.database.load_file(path, encoding="gbk")` 重载，或对照信号语义解读。
 - 计算解码成功率并报告：`成功数 / (成功数 + 失败数)`；截断容忍成功的帧单独标注。
 
@@ -192,6 +198,9 @@ mux_val = decoded["MuxSel"]          # switch 信号本身总在结果中
 
 - [ ] 帧总数、时间范围与概览一致；文件没有读到一半静默中断。
 - [ ] 解码成功率、未知 ID 列表、解码失败计数都已报告。
+- [ ] 多通道日志已按 (channel, ID) 区分；周期/存活/时间线限定单条业务通道。
+- [ ] 解码失败率 100% 的 ID 已打印第一个异常 traceback，排除了 API 误用。
+- [ ] DBC length > 8 的报文已核对实际 payload 长度；截断导致不可读的关键信号已列入数据局限。
 - [ ] 周期异常有"正常基线 + 异常帧时间戳"证据；信号异常有"正常对照值"。
 - [ ] 结论中所有数值都能追溯到具体文件、ID、信号、时间戳。
 - [ ] 时基/单位一致（ms vs s、物理值 vs 原始值）。

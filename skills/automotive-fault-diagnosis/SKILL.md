@@ -2,7 +2,7 @@
 name: automotive-fault-diagnosis
 metadata:
   author: ccb1900
-  version: "1.0"
+  version: "1.1"
 description: "Automotive fault analysis methodology on CAN logs. Use this skill when the user reports a vehicle fault or abnormal behavior and provides CAN logs (BLF/ASC) plus a DBC: structure the symptom, locate the fault time window, select relevant ECUs/messages/signals, correlate multiple signals in time, compare normal vs abnormal segments, build fault hypotheses with supporting and contradicting evidence, list alternative explanations, and propose verification steps. Trigger on 故障, 无法启动, 异常, 报警, 失效, 掉线, 诊断分析, fault analysis, root cause, DTC correlation, 故障发生时间, or any request to explain why a vehicle behaved abnormally."
 license: MIT
 ---
@@ -50,8 +50,9 @@ license: MIT
 
 1. 从现象到子系统：如"无法启动"→ EMS（发动机）、起动机相关、BMS（低压电）、BCM（钥匙/认证）、IMMO。
 2. 用 DBC 反查：某 ECU 发送的报文 `[m for m in db.messages if m.senders and m.senders[0] == "EMS"]`；信号接收方 `s.receivers`。
-3. 窗口内先做"存活检查"：窗口内哪些 ID 还在发、哪些停发。一批 ID 同时停发指向总线级问题而非单 ECU。
-4. 关联信号不要只看本系统：电源电压（BMS/OBC）、点火状态、休眠唤醒标志都要纳入。
+3. 窗口内先做"存活检查"：窗口内哪些 ID 还在发、哪些停发。一批 ID 同时停发指向总线级问题而非单 ECU。多通道日志要按 (channel, ID) 分组并限定单条业务通道（见 can-data-analysis §1/§3）。
+4. **全节点 DTC 快扫（低成本，优先做）**：解码所有 `*_CurrentDTC` 类报文（每个 ECU 一条），汇总非零故障号与 TotalFaultNum，再对照车型 DTC 表解读。注意：当前 DTC = 0 不等于无故障——持续时间极短的功能失败可能来不及置码，报告要写明这层局限。
+5. 关联信号不要只看本系统：电源电压（BMS/OBC）、点火状态、休眠唤醒标志都要纳入。NM（网络管理）报文中的 `*NMWakeUpPower` 字段是该节点视角的电源档位（OFF/ACC/ON/START），可当点火状态用；与 BCM/仪表电源档位矛盾时，说明唤醒或档位同步有问题。
 
 ## 4. 窗口内分析要点
 
@@ -70,6 +71,7 @@ license: MIT
 | 全 0 填充 | 多信号同时变 0 且持续 | 节点重启瞬间或信号失效 |
 | 计数器跳变 | rolling counter 信号跳变不连续 | 丢帧（与周期异常互相印证） |
 | 电压跌落联动 | 电源电压先跌、随后多 ECU 异常 | 供电问题优先于通信问题 |
+| 起动链断点 | 上游命令已发（StartReq/Cmd），下游状态机不动 | 命令之后的执行环节：供电、拖转机构、喷油使能——沿链逐环定位断点 |
 
 - 数值类信号判断要结合工程常识：转速/车速/电压的量纲与合理范围。
 
@@ -100,7 +102,8 @@ license: MIT
 1. 观测事实摘要（L1/L2）
 2. 诊断假设及置信度（L3），每个假设的证据与反证
 3. 明确声明："本结论基于 CAN 日志分析，未进行 X/Y/Z 的独立验证"（X/Y/Z 写具体的）
-4. 后续验证建议（可执行的操作，如"读取 EMS DTC 快照""复现时同步采集 KL30 电压"）
+4. 数据局限清单：因报文截断、DBC 未定义、通道缺失而不可观测的信号要单列（如"0x0F7 定义 48 字节，日志只录 8 字节，GCU 实际转速/扭矩不可读"）——避免"日志里没看到"被当成"没发生"
+5. 后续验证建议（可执行的操作，如"读取 EMS DTC 快照""复现时同步采集 KL30 电压"）
 
 ## 8. 快速示例：发动机无法启动
 
@@ -112,3 +115,13 @@ license: MIT
    - EMS 在发但 EngineSpeed 恒 0 且起动机请求有效 → 起动机未带动或转速信号链问题 → 查起动机反馈信号（L3）。
    - 电压先跌到 <9V 再 EMS 消失 → 供电不足假设优先（L3），建议测实车电压（L4 需硬件验证）。
 5. 汇报：按 §5/§7 结构输出，附证据表。
+
+### 混动/增程车型：增程器自动起动失败（实测案例，2026-12）
+
+与常规 ICE 的差异：无起动机，由发电机/电机（如 GCU）拖转；由 PDCU/VCU 编排；多为自动触发（SOC 低、功率需求高），并非用户点火。
+
+1. 结构化补项：车速（是否行驶中起动）、SOC 及变化率、油量、水温、触发方式（用户/自动）、起动尝试次数与失败后的重试行为。
+2. 起动链锚点（信号名随车型变化，链条不变）：触发（BCM_EngineStartReq / 电源模式切 REV）→ 命令（engStartCmd / fuelInjectInhibitCmd 喷油禁止）→ 拖转（GCU 扭矩需求与实际反馈；高压电流抬升约 10-15kW 可确认拖转在执行）→ 燃烧（EMS 状态机 CRANKING→RUNNING、EngSpd、喷油消耗、飞轮扭矩估计、节气门开度、目标怠速）→ 中止（engStopCmd、主动制动扭矩、AUTOSTOPPING）。
+3. "燃烧是否建立"三角验证：喷油消耗 > 0（注意可能只是喷油指令量，不等价于实际燃烧）＋ 飞轮扭矩估计转正 ＋ 转速不再单调衰减。拖转峰值后转速单调下滑 = 无有效燃烧扭矩；EMS 短暂判 RUNNING 不代表燃烧成功。
+4. 策略时序审查：起动命令到 STOP 的窗口时长、发电负载施加的时刻与深度 vs 燃烧扭矩（负载 + 摩擦扭矩 ≈ 燃烧扭矩上限时发动机必然失速）。区分"硬件点不着"与"策略加载过早/超时中止"，最直接的验证是取一次成功起动样本做同窗时序对比。
+5. 常见误区：EMS 当前 DTC = 0 且 Startfailure = 0 ≠ 无故障——1 秒内的燃烧失败可能来不及置码；要写明局限并建议诊断仪读取 DTC 快照/冻结帧。
