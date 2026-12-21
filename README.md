@@ -1,0 +1,98 @@
+# AutoCAN
+
+Automotive CAN bus data analysis for the ZCode Agent.
+
+AutoCAN is a **ZCode plugin**. After installing it, you can ask the ZCode Agent in plain language to analyze CAN logs, decode signals with a DBC, locate anomalies, analyze faults, and generate Excel/Word reports — no need to learn python-can or cantools APIs, no standalone CAN software UI.
+
+**AutoCAN is not a standalone CAN analysis tool.** The Agent plans and writes the analysis code; AutoCAN supplies the automotive domain skills, CAN tooling dependencies, and verified test fixtures.
+
+## What you can ask
+
+- "Decode signals of CAN ID 0x83 in this BLF file using this DBC."
+- "Check whether the messages from this ECU have abnormal periods."
+- "Analyze the CAN signals around the fault time and explain what happened."
+- "Compare these two logs and list the differences."
+- "Generate an Excel data table and a Word fault-analysis report from the results."
+
+## Skills
+
+| Skill | Purpose |
+| --- | --- |
+| `can-data-analysis` | Reading ASC/BLF logs, loading/validating DBC, decoding signals (Intel/Motorola, signed/unsigned, multiplexed), period statistics, gap/missing-frame detection, signal spike/out-of-range/stuck analysis, multi-file comparison, data integrity checks |
+| `automotive-fault-diagnosis` | Symptom structuring, fault time-window locating, ECU/message/signal selection, normal-vs-abnormal comparison, multi-signal correlation, hypothesis with evidence/counter-evidence/alternatives, strict conclusion grading (fact / anomaly / hypothesis / confirmed root cause) |
+| `automotive-reporting` | Deliverables: Excel data workbook + Word fault-analysis report via ZCode's built-in spreadsheet/document plugins, with full traceability (file → message → signal → timestamp → value) |
+
+## Installation
+
+### Option A — local directory marketplace (recommended for local use)
+
+1. Clone this repository.
+2. In ZCode: **Plugin Marketplace → Add → Add Plugin Marketplace**, and paste the path of the **parent directory that contains a `marketplace.json`**.
+   - If you cloned to `~/code/autocan`, create `~/code/marketplace.json` beside it (see Option B layout) or point the marketplace at a directory containing `autocan/` plus a `marketplace.json` listing `./autocan`.
+3. Install **AutoCAN** from the added marketplace and enable it.
+
+### Option B — dev marketplace layout
+
+```text
+<parent-dir>/
+  marketplace.json      # {"name":"dev-autocan-local","plugins":[{"name":"autocan","source":"./autocan", ...}]}
+  autocan/              # this repository = the plugin root
+```
+
+CLI equivalent (ZCode desktop ships `zcode` via its app bundle):
+
+```bash
+zcode plugins marketplace add <parent-dir>
+zcode plugins install autocan@dev-autocan-local
+```
+
+### Option C — manual dependency setup (after installing through any channel)
+
+```bash
+# Install CAN tooling into ZCode's preinstalled Python (never system Python)
+scripts/setup.sh
+# Verify: interpreter, python-can/cantools versions and supported ranges
+scripts/env_check.sh
+```
+
+`setup.sh` is idempotent; it refuses to fall back silently to system Python and prints clear guidance when `zcode-python` is unavailable.
+
+## Requirements
+
+- ZCode desktop/CLI with the preinstalled Python (`zcode-python`) available.
+- Python packages (installed by `scripts/setup.sh` into `zcode-python`):
+  - `python-can>=4.3,<5` (verified with 4.7.0)
+  - `cantools>=39,<47` (verified with 46.0.0 — note: cantools ≥ 45 uses the new Conversion API; the skills' examples only use APIs stable across 39–46)
+- Excel/Word outputs are produced by ZCode's built-in spreadsheet/document plugins. AutoCAN installs no Office libraries.
+
+## Running the tests
+
+```bash
+zcode-python -m unittest discover -s tests -p 'test_*.py' -v
+# Regenerate fixtures (demo.dbc / demo.asc / demo.blf) if needed:
+zcode-python -I tests/fixtures/gen_fixtures.py
+```
+
+26 tests cover: ASC/BLF reading consistency, standard + extended frames, Intel + Motorola byte order, signed signals, multiplexed messages, choices, truncated frames, unknown CAN IDs, period statistics, gap/missing-frame detection, out-of-range spikes, and injected anomalies (0.7 s blackout at t≈15 s; 600 V spike vs DBC max 500 V; 60→180→60 km/h).
+
+## Repository layout
+
+```text
+autocan/
+├── .zcode-plugin/plugin.json   # ZCode plugin manifest (validated by `zcode plugins validate`)
+├── skills/                     # the three skills above
+├── scripts/setup.sh            # dependency installation (zcode-python only)
+├── scripts/env_check.sh        # read-only environment check
+├── tests/                      # unittest suite + fixtures + generator
+├── docs/SPEC.md                # project specification & acceptance criteria
+├── docs/E2E-REPORT.md          # end-to-end acceptance report
+└── README_CN.md                # 中文说明
+```
+
+## Scope
+
+Built for log analysis only. AutoCAN does **not** send CAN frames, control vehicles, flash/calibrate ECUs, provide online diagnostics, or ship its own MCP server / UI / database. See `docs/SPEC.md` for the full scope contract and acceptance criteria.
+
+## License
+
+MIT

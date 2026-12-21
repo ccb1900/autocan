@@ -1,0 +1,7 @@
+# AutoCAN CAN-tooling dependencies.
+# Install with ZCode's preinstalled interpreter:
+#   zcode-python -m pip install -r requirements-can.txt
+# Bounds verified on ZCode Python 3.12.16 (see docs/SPEC.md §三):
+#   python-can 4.7.0 and cantools 46.0.0 pass the fixture tests.
+python-can>=4.3,<5
+cantools>=39,<47

@@ -1,0 +1,192 @@
+---
+name: can-data-analysis
+metadata:
+  author: ccb1900
+  version: "1.0"
+description: "Automotive CAN bus data analysis. Use this skill any time the input or output involves CAN bus logs or DBC files: read and parse .blf / .asc logs, load and validate .dbc databases, decode CAN signals (Intel/Motorola byte order, signed/unsigned, multiplexed), filter by CAN ID, standard/extended frames, analyze message periods, missing frames and abnormal gaps, detect signal dropouts/stuck values/out-of-range spikes, compare two logs, and check data integrity. Trigger when the user mentions CAN, CAN报文, 报文, DBC, BLF, ASC, 解码, 信号, ECU通信, 周期, 丢帧, 总线日志, 车辆日志分析, or asks to decode/analyze vehicle network recordings."
+license: MIT
+---
+
+# CAN 数据分析（can-data-analysis）
+
+本技能让 Agent 使用 python-can（读日志）+ cantools（读 DBC/解码）完成 CAN 总线数据分析。
+你（Agent）负责理解需求、规划步骤、编写并运行 Python 代码、校验结果、给出带证据的结论。
+不要把分析交给臆测——每一步都运行代码、检查中间结果。
+
+## 0. 环境前置
+
+1. 先运行插件根目录的 `scripts/env_check.sh` 确认环境；若失败，运行 `scripts/setup.sh` 安装依赖后重试。
+2. 始终用 `zcode-python` 运行分析代码，禁止静默切换系统 Python。
+3. 首次接触一批数据时，先做 §1 的概览，再进入具体分析。
+
+## 1. 核心概念速查
+
+| 概念 | 要点 |
+| --- | --- |
+| CAN ID | 11 位标准帧（`is_extended_id=False`）或 29 位扩展帧（`True`）。同一总线上两者可共存，比较 ID 时注意区分 |
+| DLC / data | 数据长度 0-8（经典 CAN）或更大（CAN FD）。日志帧的 dlc 可能与 DBC `length` 不一致，需检查 |
+| Intel（little-endian） | 信号低位字节在前；cantools 中 `byte_order="little_endian"` |
+| Motorola（big-endian） | 高位字节在前；cantools 中 `byte_order="big_endian"`。同一报文可混有两种字节序 |
+| 物理值转换 | `physical = raw * scale + offset`；cantools `decode_message(..., scaling=True)` 默认完成。带符号信号由 DBC 的 `is_signed` 决定 |
+| choices | DBC 中 `choices={0:"Off",1:"On"}` 的枚举信号；`decode_choices=True` 时返回文本，统计数值时要传 `False` |
+| multiplexing | 一条报文内由 `switch` 信号选择有效信号组。`decode_message` 自动按 mux 值解出对应组；分析时要按 mux 值分桶 |
+| 未知 CAN ID | 日志中存在但 DBC 未定义的 ID。**这不是错误**，是信息：记录下来（可能是诊断 ID、厂商私有或 DBC 版本不符） |
+| 时间戳 | ASC/BLF 记录的是采集时刻序列。BLF 经 python-can 读出为绝对 Unix 时间戳；ASC 通常为相对记录开始的秒值。跨文件比较前先确认时基 |
+
+## 2. 总工作流
+
+1. **明确任务**：输入文件路径、目标 ID/信号/ECU、时间范围、期望输出。
+2. **概览（必做）**：文件类型、帧总数、时间范围、ID 列表与占比。
+3. **加载 DBC 并校验**：报文数量、目标 ID 是否有定义、信号清单。
+4. **解码**：逐帧解码目标 ID，处理未知 ID 与解码失败。
+5. **分析**：按需求做周期/丢帧/信号/对比分析。
+6. **校验输出**：结论与原始帧对得上（能指出 ID、时间戳、数值）。
+7. **汇报**：事实与推断分开；给出证据表。
+
+## 3. 读取日志（python-can）
+
+```python
+import can
+
+# ASC
+messages = can.ASCReader("log.asc")
+# BLF（大文件流式读取，不要 list() 全部载入）
+messages = can.BLFReader("log.blf")
+
+total = 0
+t_first = t_last = None
+for msg in messages:          # msg.arbitration_id, msg.is_extended_id, msg.dlc, msg.data, msg.timestamp
+    total += 1
+    if t_first is None:
+        t_first = msg.timestamp
+    t_last = msg.timestamp
+print(total, t_first, t_last)
+```
+
+要点：
+
+- 大文件（百万帧级）用流式循环，边读边聚合，避免一次性载入内存。
+- `msg.timestamp` 为浮点秒；做周期分析时不要四舍五入过粗（保留至少 6 位小数）。
+- `can.MessageSync(messages, period=...)` 可用于对齐重放，分析原始周期时不需要。
+- 读完记录 `total`：解析器静默跳过的损坏行不会出现在循环里；用文件大小/行数交叉核对数量级。
+
+## 4. 加载 DBC（cantools）
+
+```python
+import cantools
+
+db = cantools.database.load_file("matrix.dbc")   # 自动识别 .dbc
+print(f"messages={len(db.messages)} nodes={[n.name for n in db.nodes]}")
+
+m = db.get_message_by_frame_id(0x123)            # 扩展帧 ID 直接用 29 位整数
+print(m.name, m.senders, m.length, m.is_extended_frame, m.cycle_time)
+for s in m.signals:
+    print(s.name, s.start, s.length, s.byte_order, s.is_signed, s.scale, s.offset, s.unit, s.choices)
+```
+
+要点：
+
+- 先校验再使用：目标 ID 在 DBC 中是否存在；DLC 是否与日志一致；DBC 是否含扩展帧（与日志匹配）。
+- `db.messages` 支持 `m.frame_id`、`m.name`、`m.senders`（发送 ECU）、`m.cycle_time`（DBC 标称周期 ms，是周期分析的基线）。
+- 反查某 ECU 的发送报文：`[msg for msg in db.messages if msg.senders and msg.senders[0] == "EMS"]`。
+- DBC 加载报错时先怀疑文件编码/语法，再怀疑版本；不要自行修改用户的 DBC。
+
+## 5. 解码信号
+
+```python
+import can
+import cantools
+from collections import defaultdict
+
+db = cantools.database.load_file("matrix.dbc")
+
+frames = defaultdict(list)        # frame_id -> [(timestamp, decoded_dict_or_None, raw_bytes)]
+unknown_ids = defaultdict(int)    # DBC 未定义的 ID -> 计数
+decode_fail = defaultdict(int)    # 有定义但解码失败的 ID -> 计数
+
+for msg in can.BLFReader("log.blf"):
+    fid = msg.arbitration_id
+    if db.get_message_by_frame_id(fid) is None:
+        unknown_ids[fid] += 1
+        continue
+    try:
+        decoded = db.decode_message(fid, msg.data, decode_choices=False)  # 数值分析用 False
+        frames[fid].append((msg.timestamp, decoded, bytes(msg.data)))
+    except Exception:
+        decode_fail[fid] += 1
+```
+
+要点：
+
+- `get_message_by_frame_id` 对不存在的 ID 会抛 `KeyError`——用 try/except 或先构建 `known_ids = {m.frame_id for m in db.messages}`。
+- 需要区分"信号没解码"与"信号恒为默认值"：打印原始字节。典型失效策略值：`0xFF` 填充（= 255/511/-1）、全 0。
+- 扩展帧 ID 不要做掩码截断；python-can 与 cantools 都使用完整 29 位 ID。
+- 解码失败的常见原因：DLC 短于 DBC `length`（截断帧）。可用 `db.decode_message(fid, data, allow_truncated=True)` 容忍并单独统计。
+- 计算解码成功率并报告：`成功数 / (成功数 + 失败数)`。
+
+## 6. 报文周期统计与丢帧检测
+
+```python
+import statistics
+
+def period_stats(timestamps):
+    """timestamps: 同一 ID 按时间排序的时间戳列表 -> 统计间隔。"""
+    gaps = [b - a for a, b in zip(timestamps, timestamps[1:])]
+    if not gaps:
+        return None
+    qs = sorted(gaps)
+    return {
+        "n": len(timestamps),
+        "min": min(gaps),
+        "avg": statistics.mean(gaps),
+        "p95": qs[int(len(qs) * 0.95) - 1],
+        "max": max(gaps),
+    }
+```
+
+异常间隔检测（DBC `cycle_time` 缺失时用 p95 作基线）：
+
+```python
+base = m.cycle_time / 1000 if m.cycle_time else stats["p95"]
+alerts = [(t_prev, t_curr, gap) for (t_prev, _), (t_curr, _) in zip(pairs, pairs[1:])
+          if (gap := t_curr - t_prev) > base * 1.5]   # 阈值按任务定，报告时要写明
+```
+
+要点：
+
+- 用**中位数/p95** 作正常周期基线更稳健（个别大间隔不影响）。
+- 检测"丢失 N 帧模式"：`gap ≈ N × base` 说明丢了 N-1 帧；`gap >> base` 且后接恢复正常 → 瞬时丢帧/节点复位/休眠。
+- 区分两种"消失"：单 ID 消失（节点问题）vs 一批 ID 同时消失（总线/记录仪/休眠问题）。
+- 证据必须包含：ID、异常间隔起点与终点时间戳、间隔时长、前后的正常周期对照。
+
+## 7. 信号级异常检测
+
+- **跳变（spike）**：相邻样本差分超过信号合理变化率，或滑动窗口内极差超阈值。报告跳变前后各一个正常值。
+- **越界**：DBC `minimum/maximum` 是电气/协议范围，超出即异常；再叠加任务给定的工程合理范围（如转速 < 0 或 > 8000）。
+- **冻结（stuck）**：应随工况变化的信号长时间恒定（如车速非 0 段内车速信号值不变）。注意与"正常恒定"区分（怠速时转速低波动是正常）。
+- **失效默认值**：信号跳变为 0xFF/511/255/-1 等填充值并保持，通常是节点进入失效策略，不是真实物理值。
+- 每类异常都要输出：信号名、异常值、发生时间戳、持续时间、正常对照值。
+
+## 8. 多路复用报文
+
+```python
+# mux 报文：decode 返回的 dict 只含当前 mux 组的信号
+decoded = db.decode_message(0x321, data, decode_choices=False)
+mux_val = decoded["MuxSel"]          # switch 信号本身总在结果中
+# 按组分桶后再分别统计，不要把不同 mux 组的同名时序混在一起
+```
+
+## 9. 多文件对比
+
+1. 各文件分别跑 §2 概览（帧数、时间范围、ID 集合）。
+2. 对比 ID 集合：新增/消失的 ID 往往对应功能或配置差异。
+3. 对共同 ID 对比：周期统计（p95/max）、信号分布（min/avg/max）、异常清单。
+4. 报告差异表：ID/信号、文件 A 值、文件 B 值、差异说明。两文件时基不同时先各自相对化（t - t_first）。
+
+## 10. 校验清单（输出前必查）
+
+- [ ] 帧总数、时间范围与概览一致；文件没有读到一半静默中断。
+- [ ] 解码成功率、未知 ID 列表、解码失败计数都已报告。
+- [ ] 周期异常有"正常基线 + 异常帧时间戳"证据；信号异常有"正常对照值"。
+- [ ] 结论中所有数值都能追溯到具体文件、ID、信号、时间戳。
+- [ ] 时基/单位一致（ms vs s、物理值 vs 原始值）。

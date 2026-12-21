@@ -1,0 +1,123 @@
+"""Shared analysis helpers used by the AutoCAN test suite.
+
+These functions follow the workflow documented in
+skills/can-data-analysis/SKILL.md and double as runnable reference code.
+"""
+from __future__ import annotations
+
+import os
+import statistics
+from collections import Counter, defaultdict
+
+import can
+import cantools
+
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+
+DBC_PATH = os.path.join(FIXTURES, "demo.dbc")
+ASC_PATH = os.path.join(FIXTURES, "demo.asc")
+BLF_PATH = os.path.join(FIXTURES, "demo.blf")
+
+ENGINE_ID = 0x123
+VEHICLE_ID = 0x456
+BATTERY_ID = 0x18FF10A5
+MUX_ID = 0x321
+UNKNOWN_ID = 0x7FF
+
+
+def load_dbc(path: str = DBC_PATH) -> cantools.database.Database:
+    return cantools.database.load_file(path)
+
+
+def load_frames(path: str) -> list[can.Message]:
+    """Read an ASC or BLF log into a list of can.Message (fine for small logs)."""
+    suffix = os.path.splitext(path)[1].lower()
+    if suffix == ".asc":
+        reader = can.ASCReader(path)
+    elif suffix == ".blf":
+        reader = can.BLFReader(path)
+    else:
+        raise ValueError(f"unsupported log format: {suffix}")
+    return list(reader)
+
+
+def group_by_id(frames: list[can.Message]) -> dict[int, list[can.Message]]:
+    groups: dict[int, list[can.Message]] = defaultdict(list)
+    for msg in frames:
+        groups[msg.arbitration_id].append(msg)
+    for msgs in groups.values():
+        msgs.sort(key=lambda m: m.timestamp)
+    return dict(groups)
+
+
+def decode_all(
+    frames: list[can.Message], db: cantools.database.Database
+) -> tuple[dict[int, list[tuple[float, dict]]], Counter, Counter]:
+    """Decode every frame against the DBC.
+
+    Returns (decoded, unknown_ids, decode_failures) where decoded maps
+    frame_id -> [(timestamp, decoded_signal_dict), ...].
+    """
+    known = {m.frame_id for m in db.messages}
+    decoded: dict[int, list[tuple[float, dict]]] = defaultdict(list)
+    unknown: Counter = Counter()
+    failed: Counter = Counter()
+    for msg in frames:
+        fid = msg.arbitration_id
+        if fid not in known:
+            unknown[fid] += 1
+            continue
+        try:
+            decoded[fid].append(
+                (msg.timestamp, db.decode_message(fid, msg.data, decode_choices=False))
+            )
+        except Exception:
+            failed[fid] += 1
+    for samples in decoded.values():
+        samples.sort(key=lambda item: item[0])
+    return dict(decoded), unknown, failed
+
+
+def period_stats(timestamps: list[float]) -> dict:
+    """Interval statistics for one sorted timestamp list."""
+    gaps = [b - a for a, b in zip(timestamps, timestamps[1:])]
+    if not gaps:
+        return {"n": len(timestamps), "min": None, "avg": None, "p95": None, "max": None}
+    ordered = sorted(gaps)
+    return {
+        "n": len(timestamps),
+        "min": min(gaps),
+        "avg": statistics.mean(gaps),
+        "p95": ordered[max(0, int(len(ordered) * 0.95) - 1)],
+        "max": max(gaps),
+    }
+
+
+def find_gap_anomalies(
+    timestamps: list[float], factor: float = 1.5, baseline: float | None = None
+) -> list[tuple[float, float, float, float]]:
+    """Return (t_prev, t_curr, gap, ratio_to_baseline) for abnormal gaps.
+
+    baseline defaults to the median gap (robust against the anomalies we hunt).
+    """
+    gaps = [b - a for a, b in zip(timestamps, timestamps[1:])]
+    if not gaps:
+        return []
+    if baseline is None:
+        baseline = statistics.median(gaps)
+    return [
+        (t_prev, t_curr, gap, gap / baseline)
+        for t_prev, t_curr, gap in zip(timestamps, timestamps[1:], gaps)
+        if gap > baseline * factor
+    ]
+
+
+def signal_values(
+    decoded: list[tuple[float, dict]], signal: str
+) -> list[tuple[float, float]]:
+    """Extract (timestamp, physical_value) for one signal; muxed frames skip it silently."""
+    out = []
+    for ts, values in decoded:
+        if signal in values:
+            out.append((ts, values[signal]))
+    return out
