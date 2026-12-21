@@ -34,3 +34,31 @@
 - 当前 DTC=0 且 Startfailure=0 ≠ 无故障（亚秒级失败来不及置码）
 - GCU 实际扭矩/转速反馈常在 CAN FD 报文后半段（本车型 0x0F7 48 字节），经典 CAN 日志中不可读——
   判断"GCU 是否真出力"用高压电流抬升（≈拖转功率）替代
+
+## 公开资料锚点（2026-12 检索，能解释什么/不能解释什么）
+
+| 资料 | 能解释 | 不能解释（本案例缺口） |
+| --- | --- | --- |
+| [AUTOSAR CP SWS CAN NM（R23-11）](https://www.autosar.org/fileadmin/standards/R23-11/CP/AUTOSAR_CP_SWS_CANNetworkManagement.pdf)、[PRS NM Protocol（R22-11）](https://www.autosar.org/fileadmin/standards/R22-11/FO/AUTOSAR_PRS_NetworkManagementProtocol.pdf) | NM 报文机制、休眠/唤醒流程、"有序退网是规范行为"的判据 | 本车型 NM 报文（0x5B9）具体位定义与 OEM 参数（wait bus sleep time 等）——规范是机制，实现看车型 |
+| [AUTOSAR PRS E2E Protocol（R24-11）](https://www.autosar.org/fileadmin/standards/R24-11/FO/AUTOSAR_FO_PRS_E2EProtocol.pdf)、[CP SWS E2E Library](https://www.autosar.org/fileadmin/standards/R26-11/CP/AUTOSAR_CP_SWS_E2ELibrary.pdf) | Checksum/AliveCounter 类信号（如 0x083 Checksum083）的用途：CRC 检内容损坏、counter 检丢失/重复 | 本车型 E2E 配置（profile/Data ID/CRC 算法）——验算失败时"配置不符"与"通信故障"并存 |
+| [Understanding Automotive Electronics 6th ed.（公开 PDF）](https://schematicsforfree.com/files/Automotive%20&%20Transportation/Automotive/Other/Understanding%20Automotive%20Electronics%206th%20Ed.pdf)、[Toyota TCCS 培训手册](https://www.autonerdz.com/yabbfiles/Attachments/TCCS__TOYOTA_COMPUTER_CONTROLLED_SYSTEM_.pdf) | 拖转段转速波动是正常物理现象（压缩冲程阻力使转速在冲程间起伏；汽油机冷拖转典型 200-300rpm） | 本次 185→38rpm 骤降幅度超出常规波动的对应关系——需成功起动样本的同窗波形对照才能归类 |
+
+**OEM 策略资料不可公开获得**（如实标注，不编造）：PDCU 起动编排策略（起动后多快允许加载发电负载、AUTOSTOPPING 的触发条件清单、失败放弃/重试逻辑）没有任何公开规范定义——AUTOSAR 只有机制层（如 EEM 概念），策略数值全部是 OEM 私有。
+
+## [2026-12-21] 补强验收：E2E counter 单通道验算与 NM 观测（新结论）
+
+- 来源：按 can-data-analysis §6.1（AUTOSAR E2E 判据）对同一份失败日志复检
+- 教训与结论：
+  - **0x083 在业务通道 ch3 上 RollingCounter083 全程连续（20605 帧零断点，平均周期 10.06ms 与标称吻合）**——EMS 发送链路无丢帧、无内容改写（L1）。此前 85.7% "不连续"是跨通道重复记录混流的伪影，不是丢帧。"通信丢帧导致起动失败"类假设在发送侧可排除；接收侧是否收到仍不可观测（数据局限）
+  - 重复帧只出现在网关复制的其他通道（0x086 ch6 等），业务通道无重复——聚合判据要先按通道分流（vehicle-XY-A.md 已记录布局，此处补充 counter 验证维度）
+  - NM 观测（0x5B9/0x584）：EMS `NMWakeupPower=3(ON)+GlobalWakeupFlag=1` 全程恒定（行驶中网络全程唤醒，无休眠转换场景）；OIB 同字段=0 与 EMS=3 并存——**NM WakeupPower 是节点视角字段，跨节点语义/同步差异需车型文档确认**，档位矛盾不直接判故障（L1 观测 + 待核实解释）
+- 状态：counter 连续性为可复算的实测事实（verified，复算脚本在 e2e/audit_erev_check2.py）；NM 字段语义为待核实解释（raw）
+- 关联：can-data-analysis §6.1；skills/automotive-fault-diagnosis §7 数据局限
+
+## 待补资料清单（拿到即可把对应结论升级）
+
+1. **同车型成功起动样本**（最高价值）：对照拖转波形、喷油使能时机、负载加载时机——直接区分"策略加载过早"与"硬件点不着"（任务书验收项；当前 res/ 仅一份失败日志，对照未做）
+2. **OEM 增程器起动策略文档**（PDCU/EMS 策略标定）：AUTOSTOPPING 触发条件、负载加载时序的标定值
+3. **CAN FD 完整日志**（48/32 字节报文全量记录）：GCU 实际扭矩/转速反馈、EMS_PDCU1 预测扭矩可读，"执行段"从物理侧量替代升级为直接观测
+4. **诊断仪 DTC 快照/冻结帧**：本次亚秒级失败未置码，冻结帧可能记录到日志之外的传感器状态
+5. **本车型 DBC/GDK 网络设计文档**：NM 报文位定义、E2E 配置参数、AUTOSTOPPING 信号语义

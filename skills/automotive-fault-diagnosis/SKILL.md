@@ -2,7 +2,7 @@
 name: automotive-fault-diagnosis
 metadata:
   author: ccb1900
-  version: "1.2"
+  version: "1.3"
 description: "Automotive fault analysis methodology on CAN logs. Use this skill when the user reports a vehicle fault or abnormal behavior and provides CAN logs (BLF/ASC) plus a DBC: structure the symptom, locate the fault time window, select relevant ECUs/messages/signals, correlate multiple signals in time, compare normal vs abnormal segments, build fault hypotheses with supporting and contradicting evidence, list alternative explanations, and propose verification steps. Trigger on 故障, 无法启动, 异常, 报警, 失效, 掉线, 诊断分析, fault analysis, root cause, DTC correlation, 故障发生时间, or any request to explain why a vehicle behaved abnormally."
 license: MIT
 ---
@@ -56,13 +56,18 @@ license: MIT
 5. **DTC 编号查义（内置通用码表）**：日志中提取到的 DTC 编号用插件自带码表查含义与常见原因：
    `zcode-python -I scripts/dtc_lookup.py U0100 P0420`（可多码、`--search "关键词"`、`--family U0`、`--pid 0C`）。
    码表为通用 OBD-II 码（9,533 条，OBDex/CC0，见 `knowledge/reference/SOURCE.md`）：**U 系列通信类码与 CAN 排障直接相关**（如 U0100=与 ECM 失去通信），P/C/B 系列给出标准语义；**厂商私有码（P1/C1/B1/U1 系列）查不到属预期**——如实说明"该码为厂商自定义，需车型 DTC 文档"，不要用通用码含义硬套。查到的 common_causes 可作为候选假设的输入，但仍是通用经验，落报告时要按 §0 归级（最高到 L3）。
-5. 关联信号不要只看本系统：电源电压（BMS/OBC）、点火状态、休眠唤醒标志都要纳入。NM（网络管理）报文中的 `*NMWakeUpPower` 字段是该节点视角的电源档位（OFF/ACC/ON/START），可当点火状态用；与 BCM/仪表电源档位矛盾时，说明唤醒或档位同步有问题。
+6. 关联信号不要只看本系统：电源电压（BMS/OBC）、点火状态、休眠唤醒标志都要纳入。NM（网络管理）报文中的 `*NMWakeUpPower` 字段是该节点视角的电源档位（OFF/ACC/ON/START），可当点火状态用；与 BCM/仪表电源档位矛盾时，说明唤醒或档位同步有问题。
 
 ## 4. 窗口内分析要点
 
 - **事件前后对比**：故障前 5s / 故障段 / 恢复后 5s 三段的周期统计与关键信号分布对比。
 - **多信号时间线**：对候选信号列出同窗时间序列（时间戳+值），找先后顺序（先有电压跌落还是先有报文停发）。
 - **指令因果方向确认（实测有效）**：分析"自动停机/自动退出"类现象时，把"上游指令信号"（如 `*StopCmd`、`*StartReq`）与其下游状态机（如 `EngRunningSt`）放在同一条时间线上：指令先变、状态后变（毫秒级延迟）说明状态变化是指令的结果，归因到指令来源；状态先变则优先怀疑节点内部或执行侧问题。注意指令信号可能位于被截断的 CAN FD 报文后半段而在日志中不可读（见 can-data-analysis §5），此时必须声明"指令侧不可观测"，不能臆断。
+- **请求—执行—反馈三段链**（把"起动链断点"从单点定位扩展为逐环核对）：
+  1. **请求段**：触发信号（用户请求/策略自触发）是否出现、请求条件是否满足（如 SOC/功率需求）。
+  2. **执行段**：下游是否收到命令并做出可观测的执行动作——动作不一定有专用反馈信号，可用物理侧量替代（拖转电流抬升、高压功率、燃油消耗信号变化）。命令发出而执行量无变化 = 执行未发生（供电/执行器/命令未到达）。
+  3. **反馈段**：执行结果的状态机/反馈信号是否与执行动作自洽——反馈缺失、反馈与物理量矛盾（如转速已上升而状态机不动）= 反馈链问题，不是执行问题。
+  每一段的"有/无"都要落 L1 证据；链上每一环的信号若因截断不可读（如 CAN FD 后半段的实际扭矩反馈），该环判"不可观测"并改用物理侧量，写进数据局限（实测案例：GCU 实际扭矩反馈不可读，用高压电流抬升确认拖转在执行——见 `knowledge/domains/erev-start.md`）。
 - **状态机锚点**：带状态机的报文（`*St_P`/`*Status`）是定位事件窗口的最佳锚点——枚举状态转换次数少、时间精确、含义明确；先扫全程状态变化再缩窗。
 - **失效模式速查**：
 
@@ -77,6 +82,11 @@ license: MIT
 | 电压跌落联动 | 电源电压先跌、随后多 ECU 异常 | 供电问题优先于通信问题 |
 | 起动链断点 | 上游命令已发（StartReq/Cmd），下游状态机不动 | 命令之后的执行环节：供电、拖转机构、喷油使能——沿链逐环定位断点 |
 
+上表条目是**候选方向的速查**（默认 L3），不是判定规则，使用时逐条过适用条件：
+
+- **周期翻倍**：先排除三类正常成因——DBC 标称周期过时（用实测 p50 与 DBC cycle_time 互证）、快慢帧交替/事件触发报文、多通道重复帧未聚合。确认异常后区分"该 ID 独有"（节点侧）与"多 ID 同时"（总线/策略侧）。
+- **全 0 填充**：仅当信号在应变化的工况下（如行驶中车速、运转中转速）跳 0 并保持才可信；静止工况全 0 多为正常。
+- **电压跌落联动**：大负载投切（起动机、空调压缩机、DC/DC 模式切换）本身会引起短时正常跌落；判据是跌落幅度/持续时间与负载不匹配，或跌落后节点行为异常持续存在。
 - 数值类信号判断要结合工程常识：转速/车速/电压的量纲与合理范围。
 
 ## 5. 假设-证据结构

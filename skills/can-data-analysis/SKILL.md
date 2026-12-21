@@ -2,7 +2,7 @@
 name: can-data-analysis
 metadata:
   author: ccb1900
-  version: "1.2"
+  version: "1.3"
 description: "Automotive CAN bus data analysis. Use this skill any time the input or output involves CAN bus logs or DBC files: read and parse .blf / .asc logs, load and validate .dbc databases, decode CAN signals (Intel/Motorola byte order, signed/unsigned, multiplexed), filter by CAN ID, standard/extended frames, analyze message periods, missing frames and abnormal gaps, detect signal dropouts/stuck values/out-of-range spikes, compare two logs, and check data integrity. Trigger when the user mentions CAN, CAN报文, 报文, DBC, BLF, ASC, 解码, 信号, ECU通信, 周期, 丢帧, 总线日志, 车辆日志分析, or asks to decode/analyze vehicle network recordings."
 license: MIT
 ---
@@ -202,12 +202,30 @@ alerts = [(t_prev, t_curr, gap) for (t_prev, _), (t_curr, _) in zip(pairs, pairs
 - 区分两种"消失"：单 ID 消失（节点问题）vs 一批 ID 同时消失（总线/记录仪/休眠问题）。
 - 证据必须包含：ID、异常间隔起点与终点时间戳、间隔时长、前后的正常周期对照。
 
+### 6.1 通信现象的工程解释与观测边界
+
+"报文消失/异常"在报告里要区分到机制级，三种解释有各自的观测判据：
+
+| 现象 | 工程解释 | 日志中的区分判据 |
+| --- | --- | --- |
+| 有序退网 | 网络管理休眠：节点先发 NM 报文（状态切 sleep），等待总线上其他节点后停发数据报文 | NM 报文（如 `*NM_P`）状态/电源档位先变化，随后该节点各 ID **先后**停发；恢复时 NM 再先出现 |
+| 节点消失（掉电/复位/掉线） | 无 NM 告别动作 | 该节点全部 ID（含 NM 报文）**同时**停发；复位场景恢复时 NM 先出现且常伴随版本/计数字段变化 |
+| 瞬时丢帧 | 总线干扰/缓冲溢出，节点仍在线 | 前后帧周期正常，仅单 ID 缺失；rolling counter（若有）跳变缺号 |
+
+来源与适用范围：退网机制与 NM 报文行为见 AUTOSAR CP SWS CAN Network Management（Bus-Sleep/Prepare Bus-Sleep、`CANNM_WAIT_BUS_SLEEP_TIME`，https://www.autosar.org/fileadmin/standards/R23-11/CP/AUTOSAR_CP_SWS_CANNetworkManagement.pdf）；NM PDU 字段定义见 AUTOSAR PRS Network Management Protocol（https://www.autosar.org/fileadmin/standards/R22-11/FO/AUTOSAR_PRS_NetworkManagementProtocol.pdf）。**规范定义的是机制，具体车型的 NM 报文 ID/信号位以该车型 DBC 与网络设计文档为准。**
+
+观测边界（写进报告的数据局限）：
+
+- 多数记录仪默认**不记录错误帧**：日志里没有 error frame ≠ 物理层无错误；`msg.is_error_frame` 有值才可用，无值时"总线干扰"类假设要写明不可观测。
+- **E2E 保护是内容层机制，不是丢帧机制**：日志中的 `*Checksum`/`*AliveCounter` 类信号（如 0x83 的 Checksum083/RollingCounter083）是 AUTOSAR E2E 保护的载体——CRC 检测**内容损坏/网关改写/伪装**，counter 检测**丢失/重复/延迟**（AUTOSAR PRS E2E Protocol，https://www.autosar.org/fileadmin/standards/R24-11/FO/AUTOSAR_FO_PRS_E2EProtocol.pdf）。counter 跳变才是丢帧判据；仅验算 CRC 失败指向内容问题。验算需限定单条业务通道的有效序列（多通道重复帧会污染 counter 连续性，见 §3）。
+- E2E 参数（CRC 算法/Data ID/counter 位宽）是 OEM 配置：验算不通过时，"配置与假设不符"与"通信故障"两种解释并存，不能直接判故障。
+
 ## 7. 信号级异常检测
 
 - **跳变（spike）**：相邻样本差分超过信号合理变化率，或滑动窗口内极差超阈值。报告跳变前后各一个正常值。
 - **越界**：DBC `minimum/maximum` 是电气/协议范围，超出即异常；再叠加任务给定的工程合理范围（如转速 < 0 或 > 8000）。
 - **冻结（stuck）**：应随工况变化的信号长时间恒定（如车速非 0 段内车速信号值不变）。注意与"正常恒定"区分（怠速时转速低波动是正常）。
-- **失效默认值**：信号跳变为 0xFF/511/255/-1 等填充值并保持，通常是节点进入失效策略，不是真实物理值。
+- **失效默认值**：信号跳变为 0xFF/511/255/-1 等填充值并保持，通常是节点进入失效策略，不是真实物理值。这是通用工程惯例而非单一规范要求：判据是"跳变并保持 + 与物理工况矛盾"（0xFF 也可能是真实满量程值），有 DBC invalid/initial 值定义或 OEM 文档时以它们为准。
 - 每类异常都要输出：信号名、异常值、发生时间戳、持续时间、正常对照值。
 
 ## 8. 多路复用报文
